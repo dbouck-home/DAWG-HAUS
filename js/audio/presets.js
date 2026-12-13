@@ -17,6 +17,7 @@ export const CATEGORY_COLORS = {
   'Hip-Hop & Trap': '#ff3b5c',
   'EDM & Pop': '#c86bff',
   Retro: '#ffd23f',
+  Effects: '#9fb3c8',
   Audio: '#e8e8e8',
   Drums: '#ff4fa3',
   Sampler: '#5ee0c0',
@@ -309,6 +310,10 @@ export const PRESETS = [
     gain: 0.61,
   }),
 
+  // ---- sound effects: each key is a different effect (see fxsynth.js) ----
+  { id: 'fx-whoosh', name: 'Whoosh Effects', category: 'Effects', kind: 'fx', fx: 'whoosh', gain: 0.9, cutoff: 18000, release: 0.5 },
+  { id: 'fx-rain', name: 'Rain Effects', category: 'Effects', kind: 'fx', fx: 'rain', gain: 0.8, cutoff: 18000, release: 1.5, attack: 0.8 },
+
   // ---- jazz-fusion vamp lead ----
   // The kind of lead a fusion / gospel keys player rides over a drum-solo vamp: a Moog-style mono lead —
   // two sawtooths a few cents apart plus a square an octave down for weight, a resonant low-pass that
@@ -330,7 +335,7 @@ export const PRESETS = [
     vibrato: { rate: 5.4, depth: 16, delay: 0.42 },
     drive: 0.28,
     gain: 0.45,
-    fx: [
+    trackFx: [
       { type: 'delay', params: { time: '5', feedback: 0.3, tone: 3800, pingpong: '1', mix: 0.2 } },
       { type: 'reverb', params: { size: 2.4, damping: 0.55, predelay: 0.025, mix: 0.18 } },
     ],
@@ -514,8 +519,15 @@ const SAMPLE_PARAMS = [
   { key: 'velSens', label: 'Velocity response', min: 0, max: 1, step: 0.01, get: () => 0.8 },
 ];
 
+const FX_PARAMS = [
+  { key: 'volume', label: 'Gain', min: -24, max: 12, step: 0.5, unit: 'dB', get: () => 0 },
+  { key: 'cutoff', label: 'Brightness', min: 300, max: 18000, step: 1, unit: 'Hz', log: true, get: (p) => p.cutoff },
+  { key: 'attack', label: 'Fade in (rain)', min: 0.01, max: 5, step: 0.01, unit: 's', log: true, get: (p) => p.attack ?? 0.8 },
+  { key: 'release', label: 'Fade out (rain)', min: 0.05, max: 8, step: 0.01, unit: 's', log: true, get: (p) => p.release },
+];
+
 export function paramDefs(preset) {
-  const list = preset.kind === 'sample' ? SAMPLE_PARAMS : SYNTH_PARAMS;
+  const list = preset.kind === 'sample' ? SAMPLE_PARAMS : preset.kind === 'fx' ? FX_PARAMS : SYNTH_PARAMS;
   return list.filter((d) => !d.monoOnly || preset.mono);
 }
 
@@ -532,6 +544,10 @@ export function effectivePreset(track) {
   const pr = JSON.parse(JSON.stringify(base));
   const v = (k) => paramValue(base, track.instrument?.params, k);
   const gainMul = Math.pow(10, v('volume') / 20);
+  if (pr.kind === 'fx') {
+    pr.cutoff = v('cutoff'); pr.attack = v('attack'); pr.release = v('release'); pr.gain *= gainMul;
+    return pr;
+  }
   if (pr.kind === 'sample') {
     pr.cutoff = v('cutoff'); pr.q = v('q'); pr.attack = v('attack'); pr.release = v('release');
     pr.tune = v('tune'); pr.velSens = v('velSens'); pr.gain *= gainMul;

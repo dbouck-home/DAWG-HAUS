@@ -3,6 +3,7 @@ import { PRESETS, CATEGORY_COLORS, getPreset, paramDefs, paramValue, colorForTra
 import { KEYMAP } from '../midi.js';
 import { KITS, getKit, kitFor, PAD_PARAMS, padSetting } from '../audio/drums.js';
 import { audition } from '../audio/audition.js';
+import { FX_KEYS } from '../audio/fxsynth.js';
 import { createBendWheel } from './bendwheel.js';
 import { detectDrumHits } from '../audio/analyze.js';
 import { AUDIO_KINDS } from '../project.js';
@@ -18,6 +19,14 @@ function pitchReadout(buf, s) {
   const off = r !== s.root || cents !== (s.fine || 0);
   return h('span', { class: `pitch-readout ${off ? 'off' : ''}`, title: off ? 'The root note setting doesn’t match — press Detect pitch to fix it' : 'The keyboard plays this sound in tune' },
     'Pitch: ', h('b', {}, noteName(r)), ` ${cents >= 0 ? '+' : ''}${cents}¢ · ${hz.toFixed(1)} Hz`);
+}
+
+/** Which key plays which effect, for the sound-effect keyboards. */
+function fxLegend(pr, play) {
+  const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  return h('div', { class: 'fx-legend' },
+    FX_KEYS[pr.fx].map((label, i) => h('button', { class: 'fx-key', title: `Play ${label} (C4 octave)`, onclick: () => play(60 + i) },
+      h('b', {}, names[i]), h('span', {}, label))));
 }
 
 /** small ▶ inside a picker button: hear the instrument/kit without choosing it */
@@ -191,7 +200,7 @@ export class InstrumentPanel {
       h('div', { class: 'inst-head' },
         h('span', { class: 'dot', style: { background: colorForTrack(t) } }),
         h('b', {}, t.name),
-        h('span', { class: 'muted' }, ` · ${pr.name} (${pr.kind === 'sample' ? 'sampled' : 'synth'})`),
+        h('span', { class: 'muted' }, ` · ${pr.name} (${pr.kind === 'sample' ? 'sampled' : pr.kind === 'fx' ? 'sound effects' : 'synth'})`),
         loading ? h('span', { class: 'loading' }, ' · loading samples…') : null,
         h('div', { class: 'spacer' }),
         h('button', {
@@ -199,7 +208,10 @@ export class InstrumentPanel {
           onclick: () => this.store.mutate((pp) => { pp.tracks.find((y) => y.id === t.id).instrument.params = {}; }),
         }, 'Reset settings')),
       h('div', { class: 'inst-body' }, pick, h('div', { class: 'inst-right' }, params,
-        h('div', { class: 'hint' }, 'Press ▶ on any instrument to hear it before switching. Effects live in the Effects tab.'))));
+        pr.kind === 'fx' ? fxLegend(pr, (k) => this.engine.preview(t.id, k, 110, pr.fx === 'rain' ? 2 : 0.3)) : null,
+        h('div', { class: 'hint' }, pr.kind === 'fx'
+          ? 'Every key is a different effect. Higher octaves play it faster and brighter, lower octaves slower and darker.' + (pr.fx === 'rain' ? ' Rain keeps going while you hold the key (or the note in the piano roll); thunder plays out on its own.' : '')
+          : 'Press ▶ on any instrument to hear it before switching. Effects live in the Effects tab.'))));
   }
 }
 

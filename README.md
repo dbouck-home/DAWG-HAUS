@@ -76,6 +76,12 @@ Installed copies pick up the update the next time they're opened.
 
 - Lo-Fi Piano rebuilt: felt-muted tone, tape wow and flutter, notes a few cents out of tune, vinyl crackle and hiss, 10-bit grit, tape saturation and a boxy, band-limited sound
 
+## New in 0.9.3
+
+- New Effects category with two sound-effect keyboards (each key a different effect; higher octaves faster/brighter, lower slower/darker):
+  - Whoosh Effects: swoosh, long swoosh, riser, downlifter, reverse cymbal, wind gust, fly-by, whip, sub drop, impact boom, laser zap, airy whoosh
+  - Rain Effects (keeps going while held): light drizzle, steady rain, heavy downpour, rain on a roof, rain on a window, distant thunder, thunder crack, dripping, puddle drops, storm with wind, rain on a tin roof, soft rain bed
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

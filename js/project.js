@@ -59,7 +59,7 @@ export function newTrack(type = 'instrument', preset = 'soft-keys') {
   if (type === 'instrument') {
     t.instrument = { preset, params: {} };
     // some presets come with their own effects (e.g. the Fusion Vamp Lead's delay and reverb)
-    for (const f of getPreset(preset).fx || []) t.fx.push({ id: uid('fx'), type: f.type, on: true, params: { ...fxDefaults(f.type), ...f.params } });
+    for (const f of getPreset(preset).trackFx || []) t.fx.push({ id: uid('fx'), type: f.type, on: true, params: { ...fxDefaults(f.type), ...f.params } });
   }
   if (type === 'drums') t.drums = { kit: preset || '808', pads: {} };
   if (type === 'sampler') t.sampler = { ...SAMPLER_DEFAULTS };

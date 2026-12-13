@@ -484,3 +484,8 @@ button { cursor: pointer; }
 .bend.compact { width: 40px; padding: 4px 0; border-top: 1px solid var(--line, #22303d); border-right: 1px solid var(--line, #22303d); background: #12171d; }
 .bend.compact .bend-slot { width: 22px; }
 .bend.compact .bend-range { width: 36px; }
+
+.fx-legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0; }
+.fx-key { display: flex; gap: 6px; align-items: baseline; padding: 4px 6px; border-radius: 5px; border: 1px solid #2c3a48; background: #141c24; color: #cfd8e2; cursor: pointer; font-size: 11px; text-align: left; }
+.fx-key b { color: var(--accent, #7bafd4); min-width: 18px; }
+.fx-key:hover { border-color: var(--accent, #7bafd4); }

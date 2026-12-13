@@ -1,3 +1,4 @@
+import { FxSynth } from './fxsynth.js';
 // Audition: play a short phrase on an instrument or kit before adding it (▶ buttons).
 import { Synth } from './synth.js';
 import { Sampler, loadSampleSet } from './sampler.js';
@@ -50,7 +51,7 @@ export async function audition(engine, what) {
   }
 
   const pr = getPreset(what.preset);
-  const inst = pr.kind === 'sample' ? new Sampler(ctx, pr, out) : new Synth(ctx, pr, out);
+  const inst = pr.kind === 'sample' ? new Sampler(ctx, pr, out) : pr.kind === 'fx' ? new FxSynth(ctx, pr, out) : new Synth(ctx, pr, out);
   current.inst = inst;
   let root = 60;
   if (pr.kind === 'sample') {
@@ -61,6 +62,11 @@ export async function audition(engine, what) {
       const mid = (r[0] + r[1]) / 2 + (pr.transpose || 0);
       root = Math.round((mid - 6) / 12) * 12; // a C a little below the middle of the range
     }
+  } else if (pr.kind === 'fx') {
+    const keys = pr.fx === 'rain' ? [[61, 0, 2.2], [65, 1.6, 0]] : [[60, 0, 0], [62, 0.9, 0], [67, 2.6, 0]];
+    const t0 = ctx.currentTime + 0.05;
+    for (const [k, at, hold] of keys) { inst.noteOn(k, 100, t0 + at); if (hold) inst.noteOff(k, t0 + at + hold); }
+    return finish(ctx, t0 + 5, token);
   } else if (pr.category === 'Bass') root = 36;
   else if (pr.category === 'Lead') root = 72;
   return playPhrase(ctx, inst, root, !!pr.mono, token);

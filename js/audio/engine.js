@@ -1,3 +1,4 @@
+import { FxSynth } from './fxsynth.js';
 // Audio engine: mixer channels, instruments, transport scheduler, metronome,
 // live input and MIDI recording.
 import { MeterMap, TempoMap } from '../timing.js';
@@ -237,7 +238,7 @@ export class Engine {
         const pr = effectivePreset(t);
         if (ch.presetId !== pid) {
           ch.instrument?.dispose();
-          ch.instrument = pr.kind === 'sample' ? new Sampler(this.ctx, pr, ch.input) : new Synth(this.ctx, pr, ch.input);
+          ch.instrument = pr.kind === 'sample' ? new Sampler(this.ctx, pr, ch.input) : pr.kind === 'fx' ? new FxSynth(this.ctx, pr, ch.input) : new Synth(this.ctx, pr, ch.input);
           ch.instrument.tuning = this.tuning;
           ch.presetId = pid;
           ch.paramKey = JSON.stringify(t.instrument.params || {});
