@@ -21,6 +21,44 @@ function pitchReadout(buf, s) {
     'Pitch: ', h('b', {}, noteName(r)), ` ${cents >= 0 ? '+' : ''}${cents}¢ · ${hz.toFixed(1)} Hz`);
 }
 
+/**
+ * A search box that filters the buttons in a picker as you type (matches every word, in any order).
+ * The text is kept on `owner[key]` so it survives the panel redrawing.
+ */
+export function searchBox(container, owner, key, placeholder, itemSel = '.inst-btn', groupSel = '.inst-cat') {
+  const apply = () => {
+    const words = (owner[key] || '').toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const el of container.querySelectorAll(itemSel)) {
+      const hay = `${el.dataset.search || ''} ${el.textContent}`.toLowerCase();
+      const ok = words.every((w) => hay.includes(w));
+      el.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    for (const g of container.querySelectorAll(groupSel)) {
+      g.style.display = [...g.querySelectorAll(itemSel)].some((el) => el.style.display !== 'none') ? '' : 'none';
+    }
+    empty.style.display = shown ? 'none' : '';
+  };
+  const input = h('input', {
+    type: 'search', class: 'pick-search', placeholder, value: owner[key] || '',
+    oninput: (e) => { owner[key] = e.target.value; apply(); },
+    onkeydown: (e) => {
+      e.stopPropagation(); // typing here never plays notes
+      if (e.key === 'Escape' && owner[key]) { e.preventDefault(); owner[key] = ''; e.target.value = ''; apply(); }
+    },
+    onkeyup: (e) => {
+      e.stopPropagation();
+      // Enter picks the first match (on key-up, because dialogs claim Enter on key-down)
+      if (e.key === 'Enter') { const first = [...container.querySelectorAll(itemSel)].find((el) => el.style.display !== 'none'); first?.click(); }
+    },
+  });
+  const empty = h('div', { class: 'hint', style: { display: 'none' } }, 'Nothing matches — try another word.');
+  // filter once the buttons are in place
+  setTimeout(apply, 0);
+  return h('div', { class: 'pick-search-wrap' }, input, empty);
+}
+
 /** Which key plays which effect, for the sound-effect keyboards. */
 function fxLegend(pr, play) {
   const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -149,12 +187,14 @@ export class InstrumentPanel {
     }
     const pr = getPreset(t.instrument.preset);
     const pick = h('div', { class: 'inst-pick' });
+    pick.append(searchBox(pick, this, 'instQuery', 'Search instruments… (e.g. piano, bass, 808, rain)'));
     const cats = [...new Set(PRESETS.map((p) => p.category))];
     for (const cat of cats) {
       const group = h('div', { class: 'inst-cat' }, h('div', { class: 'inst-cat-name', style: { color: CATEGORY_COLORS[cat] } }, cat));
       for (const p of PRESETS.filter((x) => x.category === cat)) {
         group.append(h('button', {
           class: `inst-btn ${p.id === pr.id ? 'active' : ''}`,
+          'data-search': `${p.name} ${p.category} ${p.id.replace(/-/g, ' ')} ${p.kind === 'sample' ? 'sampled recorded real' : p.kind === 'fx' ? 'effects sfx sound effect' : p.kind === 'layer' ? 'sampled layered hit stab orchestra' : 'synth synthesizer'}`,
           title: p.kind === 'sample' ? 'Recorded samples' : 'Synthesizer',
           onclick: () => this.store.mutate((pp) => {
             const x = pp.tracks.find((y) => y.id === t.id);
@@ -509,6 +549,7 @@ InstrumentPanel.prototype.renderSampler = function renderSampler(t) {
 InstrumentPanel.prototype.renderDrums = function renderDrums(t) {
   const kit = kitFor(t);
   const pick = h('div', { class: 'inst-pick' });
+  pick.append(searchBox(pick, this, 'kitQuery', 'Search kits…'));
   const group = h('div', { class: 'inst-cat' }, h('div', { class: 'inst-cat-name', style: { color: CATEGORY_COLORS.Drums } }, 'Drum kits'));
   for (const k of KITS) {
     group.append(h('button', {

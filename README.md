@@ -94,6 +94,11 @@ Installed copies pick up the update the next time they're opened.
 
 - "Brass Synth Hit" is now "80s Brass & String Hit" (string-led, marcato): string section in two octaves, cellos and pizzicato over trumpet, trombone and horn recordings stacked in octaves with a bright snap (no low boom), cut short on every note and run through 8-bit vintage-sampler grit. Settings: Hit length, Brightness, Vintage grit
 
+## New in 0.9.9
+
+- Search boxes in the Instrument tab (instruments and drum kits) and in + Add Track — type a few words (e.g. "bass synth", "piano", "rain"); Enter picks the first match
+- ▶ previews now play a part that fits each instrument in its own register: bass lines for basses, single-note melodies for horns, winds, solo strings and leads, held chords for pads and string sections, arpeggios and chords for keys, plucked patterns for guitars/harp/mallets, fast arpeggios for chiptune
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

@@ -54,7 +54,6 @@ export async function audition(engine, what) {
   const pr = getPreset(what.preset);
   const inst = createInstrument(ctx, pr, out);
   current.inst = inst;
-  let root = 60;
   if (pr.kind === 'layer') {
     await inst.loading.catch(() => null);
     if (current?.token !== token) return 0;
@@ -63,37 +62,76 @@ export async function audition(engine, what) {
     [[60, 0], [60, 0.3], [63, 0.9], [67, 1.5]].forEach(([n, at]) => { inst.noteOn(n, 115, t0 + at); inst.noteOff(n, t0 + at + 0.2); });
     return finish(ctx, t0 + 2.6, token);
   }
-  if (pr.kind === 'sample') {
-    if (current?.token !== token) return 0;
-    const r = await sampleRange(ctx, pr.sample);
-    if (r) {
-      const mid = (r[0] + r[1]) / 2 + (pr.transpose || 0);
-      root = Math.round((mid - 6) / 12) * 12; // a C a little below the middle of the range
-    }
-  } else if (pr.kind === 'fx') {
+  if (pr.kind === 'fx') {
     const keys = pr.fx === 'rain' ? [[61, 0, 2.2], [65, 1.6, 0]] : pr.fx === 'dj' ? [[61, 0, 0], [64, 1.1, 0], [60, 2.4, 0]] : [[60, 0, 0], [62, 0.9, 0], [67, 2.6, 0]];
     const t0 = ctx.currentTime + 0.05;
     for (const [k, at, hold] of keys) { inst.noteOn(k, 100, t0 + at); if (hold) inst.noteOff(k, t0 + at + hold); }
     return finish(ctx, t0 + 5, token);
-  } else if (pr.category === 'Bass') root = 36;
-  else if (pr.category === 'Lead') root = 72;
-  return playPhrase(ctx, inst, root, !!pr.mono, token);
+  }
+  let range = null;
+  if (pr.kind === 'sample') {
+    await inst.loading?.catch(() => null);
+    if (current?.token !== token) return 0;
+    const r = await sampleRange(ctx, pr.sample);
+    if (r) range = [r[0] - (pr.transpose || 0), r[1] - (pr.transpose || 0)];
+  }
+  const role = roleOf(pr);
+  const root = rootFor(role, range);
+  return playPhrase(ctx, inst, PHRASES[role], root, token);
 }
 
-function playPhrase(ctx, inst, root, mono, token) {
+/**
+ * What kind of part an instrument usually plays, so its preview sounds like it:
+ * bass lines for basses, single-note melodies for horns/winds/leads, held chords for pads,
+ * arpeggios and chords for keys and plucked things.
+ */
+export function roleOf(pr) {
+  const id = pr.id, cat = pr.category;
+  if (/chip-noise/.test(id)) return 'noise';
+  if (/chip-(square|pulse)|arp-synth/.test(id)) return 'arp';
+  if (/contrabass|tuba|bassoon|bass-clarinet/.test(id)) return 'lowMelody';
+  if (cat === 'Bass' || /bass|808|reese/.test(id)) return 'bass';
+  if (cat === 'Lead' || pr.mono || /lead/.test(id)) return 'lead';
+  if (cat === 'Pad' || /pad|string-section|organ|harmonium|supersaw|juno|brass(?!-hit)|prophet/.test(id)) return 'pad';
+  if (cat === 'Woodwinds' || cat === 'Brass' || /violin|cello|flute|trumpet|horn|trombone|sax|oboe|clarinet|harmonica/.test(id)) return /cello|trombone|bass-clarinet/.test(id) ? 'lowMelody' : 'melody';
+  if (/pizzicato|harp|guitar|pluck|bell|toy|xylophone|marimba|vibraphone|glock|mallet/.test(id) || cat === 'Mallets' || cat === 'Guitar & Plucked') return 'pluck';
+  return 'keys'; // pianos, electric pianos, harpsichord, synth keys
+}
+
+// [semitones from root, start beat, length in beats, velocity]
+const PHRASES = {
+  bass: { bpm: 96, notes: [[0, 0, 0.45, 110], [0, 0.75, 0.2, 90], [12, 1, 0.2, 100], [10, 1.5, 0.4, 96], [7, 2, 0.45, 104], [5, 2.5, 0.4, 96], [3, 3, 0.35, 92], [0, 3.5, 1.2, 110]] },
+  lead: { bpm: 100, notes: [[0, 0, 0.45, 100], [3, 0.5, 0.45, 96], [5, 1, 0.45, 100], [7, 1.5, 1, 110], [10, 2.5, 0.45, 100], [7, 3, 0.45, 96], [5, 3.5, 0.45, 96], [7, 4, 1.6, 108]] },
+  melody: { bpm: 84, notes: [[0, 0, 0.9, 90], [2, 1, 0.45, 86], [4, 1.5, 0.45, 90], [5, 2, 0.9, 94], [7, 3, 1.4, 100], [4, 4.5, 0.45, 88], [2, 5, 0.45, 86], [0, 5.5, 1.8, 92]] },
+  lowMelody: { bpm: 80, notes: [[0, 0, 0.9, 96], [7, 1, 0.9, 92], [5, 2, 0.45, 90], [4, 2.5, 0.45, 88], [2, 3, 0.9, 92], [0, 4, 1.8, 96]] },
+  pad: { bpm: 70, notes: [[0, 0, 2.6, 80], [4, 0, 2.6, 76], [7, 0, 2.6, 76], [11, 0, 2.6, 70], [-3, 2.75, 2.6, 80], [0, 2.75, 2.6, 76], [4, 2.75, 2.6, 76], [7, 2.75, 2.6, 70]] },
+  keys: { bpm: 92, notes: [[0, 0, 0.5, 90], [7, 0.5, 0.5, 80], [12, 1, 0.5, 86], [16, 1.5, 0.5, 84], [-12, 2, 2, 96], [4, 2.02, 2, 84], [7, 2.04, 2, 84], [11, 2.06, 2, 80], [14, 2.08, 2, 82]] },
+  pluck: { bpm: 104, notes: [[0, 0, 0.4, 96], [4, 0.5, 0.4, 88], [7, 1, 0.4, 92], [12, 1.5, 0.4, 96], [7, 2, 0.4, 88], [4, 2.5, 0.4, 86], [0, 3, 1.4, 96], [4, 3.03, 1.4, 86], [7, 3.06, 1.4, 86]] },
+  arp: { bpm: 120, notes: [0, 4, 7, 12, 16, 12, 7, 4, 0, 4, 7, 12, 19, 16, 12, 7].map((iv, i) => [iv, i * 0.25, 0.22, 96]) },
+  noise: { bpm: 120, notes: [[0, 0, 0.2, 110], [12, 0.5, 0.2, 90], [0, 1, 0.2, 110], [12, 1.5, 0.2, 90], [-12, 2, 0.4, 120]] },
+};
+
+/** A root note in the instrument's comfortable register. */
+function rootFor(role, range) {
+  const want = { bass: 33, lowMelody: 43, lead: 62, melody: 62, pad: 55, keys: 60, pluck: 57, arp: 60, noise: 60 }[role];
+  if (!range) return want;
+  const span = { bass: 12, lowMelody: 7, lead: 10, melody: 7, pad: 11, keys: 16, pluck: 12, arp: 19, noise: 12 }[role];
+  // keep the whole phrase inside the recorded notes
+  const lo = range[0] + 2, hi = range[1] - span - 1;
+  if (hi < lo) return Math.round((range[0] + range[1]) / 2 - span / 2);
+  return Math.max(lo, Math.min(hi, want));
+}
+
+function playPhrase(ctx, inst, phrase, root, token) {
   const t0 = ctx.currentTime + 0.05;
-  const step = 0.2;
-  const melody = [0, 4, 7, 12, 7, 4];
-  melody.forEach((iv, i) => {
-    inst.noteOn(root + iv, 96, t0 + i * step);
-    inst.noteOff(root + iv, t0 + i * step + step * 0.9);
-  });
-  let end = t0 + melody.length * step;
-  if (mono) {
-    inst.noteOn(root, 100, end); inst.noteOff(root, end + 0.8); end += 0.8;
-  } else {
-    for (const iv of [0, 4, 7, 12]) { inst.noteOn(root + iv, 88, end); inst.noteOff(root + iv, end + 1.1); }
-    end += 1.1;
+  const beat = 60 / phrase.bpm;
+  let end = t0;
+  for (const [iv, at, len, vel] of phrase.notes) {
+    const n = root + iv;
+    const on = t0 + at * beat;
+    inst.noteOn(n, vel, on);
+    inst.noteOff(n, on + len * beat);
+    end = Math.max(end, on + len * beat);
   }
   return finish(ctx, end + 1.2, token);
 }

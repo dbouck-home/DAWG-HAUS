@@ -12,6 +12,7 @@ import { buildMidiFile, midiTrackCount } from './midifile.js';
 import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick } from './export.js';
 import { KITS, getKit, kitFor } from './audio/drums.js';
 import { audition, stopAudition } from './audio/audition.js';
+import { searchBox } from './ui/dock.js';
 import { openTuner } from './ui/tuner.js';
 import { arrowBend } from './ui/bendwheel.js';
 import { ChordPad, keyName, NOTE_NAMES } from './ui/chords.js';
@@ -478,7 +479,15 @@ async function boot() {
       h('button', { class: 'choice', onclick: () => { add('drums', 'sampled'); dock.show('instrument'); } },
         h('b', {}, h('span', { class: 'dot', style: { background: CATEGORY_COLORS.Drums } }), 'Sample Drum Machine'),
         h('small', {}, 'record up to 16 sounds onto pads, build a beat'))));
+    // search across everything in the dialog
+    const q = { text: '' };
+    const box = searchBox(body, q, 'text', 'Search… (e.g. piano, 808, strings, rain, vocals)', '.choice', '.choice-grid');
+    body.prepend(box);
+    // hide a section title when its whole grid is hidden
+    const syncLabels = () => body.querySelectorAll('.section-label').forEach((l) => { const g = l.nextElementSibling; if (g) l.style.display = g.style.display; });
+    box.querySelector('input').addEventListener('input', () => setTimeout(syncLabels, 0));
     closeFn = openModal({ title: 'Add a track', body, buttons: [{ label: 'Cancel' }], width: '760px', onClose: stopAudition });
+    setTimeout(() => box.querySelector('input').focus(), 50);
   };
 
   // ---------- export ----------
@@ -1234,7 +1243,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '0.9.8'; // keep in step with VERSION in sw.js
+const APP_VERSION = '0.9.9'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }
