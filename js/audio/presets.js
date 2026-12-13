@@ -302,19 +302,31 @@ export const PRESETS = [
     gain: 0.61,
   }),
 
-  // ---- jam-band solo backing lead (first try — tell us how it should sound) ----
-  Y('jam-lead', 'Jam Melody Synth', 'Lead', {
-    mono: true, glide: 0.06,
+  // ---- jazz-fusion vamp lead ----
+  // The kind of lead a fusion / gospel keys player rides over a drum-solo vamp: a Moog-style mono lead —
+  // two sawtooths a few cents apart plus a square an octave down for weight, a resonant low-pass that
+  // "speaks" on each note (soft notes darker, hard notes brighter), quick portamento between notes,
+  // vibrato that blooms on held notes, a little tube grit, and a ping-pong dotted-1/8 delay with a
+  // touch of hall reverb so a simple melody sounds big. Play it with the bend wheel / ↑ ↓ for the
+  // gospel-style scoops.
+  Y('jam-lead', 'Fusion Vamp Lead', 'Lead', {
+    mono: true, glide: 0.045,
     osc: [
-      { type: 'sawtooth', detune: -4, gain: 0.3 },
-      { type: 'square', detune: 4, gain: 0.25 },
-      { type: 'sine', octave: -1, gain: 0.25 },
+      { type: 'sawtooth', detune: -6, gain: 0.34 },
+      { type: 'sawtooth', detune: 6, gain: 0.3 },
+      { type: 'square', octave: -1, gain: 0.26 },
+      { type: 'sine', octave: 1, gain: 0.06, velGain: 1.5 }, // a little top-end sparkle on harder notes
     ],
-    filter: { cutoff: 1900, q: 2.5, envAmount: 1600, keyTrack: 0.4 },
-    filterEnv: { attack: 0.02, decay: 0.5, sustain: 0.6, release: 0.3 },
-    amp: { attack: 0.01, decay: 0.4, sustain: 0.9, release: 0.25 },
-    vibrato: { rate: 5.2, depth: 12, delay: 0.4 },
-    gain: 0.75,
+    filter: { cutoff: 1250, q: 4.5, envAmount: 2600, keyTrack: 0.55 },
+    filterEnv: { attack: 0.004, decay: 0.38, sustain: 0.5, release: 0.25 },
+    amp: { attack: 0.004, decay: 0.3, sustain: 1, release: 0.22 },
+    vibrato: { rate: 5.4, depth: 16, delay: 0.42 },
+    drive: 0.28,
+    gain: 0.45,
+    fx: [
+      { type: 'delay', params: { time: '5', feedback: 0.3, tone: 3800, pingpong: '1', mix: 0.2 } },
+      { type: 'reverb', params: { size: 2.4, damping: 0.55, predelay: 0.025, mix: 0.18 } },
+    ],
   }),
 
   // ---- synthesizers ----

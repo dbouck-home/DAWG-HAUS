@@ -69,7 +69,7 @@ Installed copies pick up the update the next time they're opened.
 
 ## New in 0.9.0
 
-- 25 new sounds. Pianos: Electric Piano (Rhodes), Electric Piano (Wurli), 80s FM Bell Piano, Honky-Tonk, Dark Upright, Lo-Fi, Toy Piano. Classic analog: Fat Analog Bass, Analog Lead, Chorus Pad (Juno-style), Poly Brass (Prophet-style). Hip-hop & trap: 808 Bass (glide), Reese Bass, Plucky Bell Lead. EDM & pop: Big Supersaw, EDM Pluck, Wobble Bass, Arp Synth. Retro: Chiptune Square / Pulse / Triangle Bass / Noise Hit, Synthwave Pad, Synthwave Bass. Plus Jam Melody Synth
+- 25 new sounds. Pianos: Electric Piano (Rhodes), Electric Piano (Wurli), 80s FM Bell Piano, Honky-Tonk, Dark Upright, Lo-Fi, Toy Piano. Classic analog: Fat Analog Bass, Analog Lead, Chorus Pad (Juno-style), Poly Brass (Prophet-style). Hip-hop & trap: 808 Bass (glide), Reese Bass, Plucky Bell Lead. EDM & pop: Big Supersaw, EDM Pluck, Wobble Bass, Arp Synth. Retro: Chiptune Square / Pulse / Triangle Bass / Noise Hit, Synthwave Pad, Synthwave Bass. Plus Fusion Vamp Lead (a Moog-style jazz-fusion solo lead that comes with its own delay and reverb)
 - The synth engine gained FM (electric pianos and bells), tremolo, vibrato, pitch envelopes, pulse and noise waves, filter wobble, key tracking and drive; the sampler gained honky-tonk detune and tape wobble
 
 ## Earlier updates
