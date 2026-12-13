@@ -1,3 +1,4 @@
+import { createInstrument } from './layer.js';
 import { FxSynth } from './fxsynth.js';
 // Audition: play a short phrase on an instrument or kit before adding it (▶ buttons).
 import { Synth } from './synth.js';
@@ -51,11 +52,18 @@ export async function audition(engine, what) {
   }
 
   const pr = getPreset(what.preset);
-  const inst = pr.kind === 'sample' ? new Sampler(ctx, pr, out) : pr.kind === 'fx' ? new FxSynth(ctx, pr, out) : new Synth(ctx, pr, out);
+  const inst = createInstrument(ctx, pr, out);
   current.inst = inst;
   let root = 60;
-  if (pr.kind === 'sample') {
+  if (pr.kind === 'layer') {
     await inst.loading.catch(() => null);
+    if (current?.token !== token) return 0;
+    // a classic hit pattern: stab, stab, rest, higher stab
+    const t0 = ctx.currentTime + 0.05;
+    [[60, 0], [60, 0.3], [63, 0.9], [67, 1.5]].forEach(([n, at]) => { inst.noteOn(n, 115, t0 + at); inst.noteOff(n, t0 + at + 0.2); });
+    return finish(ctx, t0 + 2.6, token);
+  }
+  if (pr.kind === 'sample') {
     if (current?.token !== token) return 0;
     const r = await sampleRange(ctx, pr.sample);
     if (r) {

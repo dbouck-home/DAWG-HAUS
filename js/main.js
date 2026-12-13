@@ -452,7 +452,7 @@ async function boot() {
         g.append(h('button', { class: 'choice', onclick: () => add('instrument', pr.id) },
           play({ type: 'instrument', preset: pr.id }),
           h('b', {}, h('span', { class: 'dot', style: { background: CATEGORY_COLORS[pr.category] } }), pr.name),
-          h('small', {}, `${pr.kind === 'sample' ? 'sampled' : pr.kind === 'fx' ? 'one effect per key' : 'synth'}${pr.mono ? ' · mono' : ''}`)));
+          h('small', {}, `${pr.kind === 'sample' ? 'sampled' : pr.kind === 'fx' ? 'one effect per key' : pr.kind === 'layer' ? 'layered samples' : 'synth'}${pr.mono ? ' · mono' : ''}`)));
       }
       body.append(h('div', { class: 'section-label' }, cat), g);
     }
@@ -1234,7 +1234,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '0.9.5'; // keep in step with VERSION in sw.js
+const APP_VERSION = '0.9.6'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

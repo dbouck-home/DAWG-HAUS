@@ -90,6 +90,10 @@ Installed copies pick up the update the next time they're opened.
 
 - DJ Scratch Effects keyboard (Effects category): record scratch (stop!), baby scratch, forward scratch, chirp, transformer, scribble, tear, crab, long drag, record stop, rewind (spin-back), vinyl brake — all rendered from a virtual turntable
 
+## New in 0.9.6
+
+- "Brass Synth Hit" is now "80s Brass & String Hit": real string-section, trumpet, trombone and horn recordings stacked in octaves with a bright snap and a timpani-style boom, cut short on every note and run through 8-bit vintage-sampler grit. Settings: Hit length, Brightness, Vintage grit
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

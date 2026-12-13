@@ -439,17 +439,37 @@ export const PRESETS = [
     filterEnv: { attack: 0.8, decay: 1, sustain: 0.6, release: 1.2 },
     gain: 0.28,
   },
+  // 80s orchestra hit: real string-section and brass recordings stacked in octaves with a timpani-style
+  // thump and a bright "snap", every note cut short, then run through 8-bit vintage-sampler grit
   {
-    id: 'brass-hit', name: 'Brass Synth Hit', category: 'Brass', kind: 'synth',
-    mono: false,
-    osc: [
-      { type: 'sawtooth', detune: -5, octave: 0, gain: 0.45 },
-      { type: 'sawtooth', detune: 5, octave: 0, gain: 0.45 },
+    id: 'brass-hit', name: '80s Brass & String Hit', category: 'Brass', kind: 'layer',
+    hit: 0.24, cutoff: 9000, bits: 8, gain: 0.85,
+    layers: [
+      { preset: 'string-section', gain: 0.9, opts: { attack: 0.002, release: 0.09 } },
+      { preset: 'string-section', transpose: 12, gain: 0.45, opts: { attack: 0.002, release: 0.08 } },
+      { preset: 'trumpet', gain: 0.75, opts: { attack: 0.002, release: 0.08 } },
+      { preset: 'trombone', transpose: -12, gain: 0.7, opts: { attack: 0.002, release: 0.09 } },
+      { preset: 'french-horn', gain: 0.45, opts: { attack: 0.002, release: 0.1 } },
+      { // the bright "snap" on the front of the hit
+        synth: Y('hit-snap', 'snap', 'Brass', {
+          osc: [{ type: 'sawtooth', detune: -8, gain: 0.4 }, { type: 'sawtooth', detune: 8, gain: 0.4 }, { type: 'sawtooth', octave: 1, gain: 0.25 }, { type: 'noise', gain: 0.25, decay: 0.03 }],
+          filter: { cutoff: 900, q: 1.5, envAmount: 7000 },
+          filterEnv: { attack: 0.001, decay: 0.09, sustain: 0.1, release: 0.06 },
+          amp: { attack: 0.001, decay: 0.12, sustain: 0.3, release: 0.06 },
+          gain: 0.35,
+        }),
+        gain: 0.8,
+      },
+      { // timpani / low boom under it
+        synth: Y('hit-boom', 'boom', 'Brass', {
+          osc: [{ type: 'sine', gain: 0.9 }, { type: 'triangle', octave: 1, gain: 0.15 }],
+          amp: { attack: 0.001, decay: 0.3, sustain: 0, release: 0.15 },
+          pitchEnv: { semis: 5, time: 0.06 },
+          gain: 0.6,
+        }),
+        transpose: -24, gain: 0.7, lenScale: 1.6,
+      },
     ],
-    filter: { type: 'lowpass', cutoff: 600, q: 2, envAmount: 4200 },
-    amp: { attack: 0.012, decay: 0.35, sustain: 0.55, release: 0.25 },
-    filterEnv: { attack: 0.03, decay: 0.28, sustain: 0.3, release: 0.25 },
-    gain: 0.35,
   },
   {
     id: 'sub-bass', name: 'Sub Bass', category: 'Bass', kind: 'synth',
@@ -520,6 +540,13 @@ const SAMPLE_PARAMS = [
   { key: 'velSens', label: 'Velocity response', min: 0, max: 1, step: 0.01, get: () => 0.8 },
 ];
 
+const LAYER_PARAMS = [
+  { key: 'volume', label: 'Gain', min: -24, max: 12, step: 0.5, unit: 'dB', get: () => 0 },
+  { key: 'cutoff', label: 'Brightness', min: 800, max: 18000, step: 1, unit: 'Hz', log: true, get: (p) => p.cutoff },
+  { key: 'hit', label: 'Hit length', min: 0.06, max: 1.5, step: 0.01, unit: 's', log: true, get: (p) => p.hit || 0.3 },
+  { key: 'bits', label: 'Vintage grit (bits)', min: 4, max: 16, step: 1, get: (p) => p.bits || 16 },
+];
+
 const FX_PARAMS = [
   { key: 'volume', label: 'Gain', min: -24, max: 12, step: 0.5, unit: 'dB', get: () => 0 },
   { key: 'cutoff', label: 'Brightness', min: 300, max: 18000, step: 1, unit: 'Hz', log: true, get: (p) => p.cutoff },
@@ -528,7 +555,7 @@ const FX_PARAMS = [
 ];
 
 export function paramDefs(preset) {
-  const list = preset.kind === 'sample' ? SAMPLE_PARAMS : preset.kind === 'fx' ? FX_PARAMS : SYNTH_PARAMS;
+  const list = preset.kind === 'sample' ? SAMPLE_PARAMS : preset.kind === 'fx' ? FX_PARAMS : preset.kind === 'layer' ? LAYER_PARAMS : SYNTH_PARAMS;
   return list.filter((d) => !d.monoOnly || preset.mono);
 }
 
@@ -545,6 +572,10 @@ export function effectivePreset(track) {
   const pr = JSON.parse(JSON.stringify(base));
   const v = (k) => paramValue(base, track.instrument?.params, k);
   const gainMul = Math.pow(10, v('volume') / 20);
+  if (pr.kind === 'layer') {
+    pr.cutoff = v('cutoff'); pr.hit = v('hit'); pr.bits = v('bits') >= 16 ? 0 : v('bits'); pr.gain *= gainMul;
+    return pr;
+  }
   if (pr.kind === 'fx') {
     pr.cutoff = v('cutoff'); pr.attack = v('attack'); pr.release = v('release'); pr.gain *= gainMul;
     return pr;

@@ -200,7 +200,7 @@ export class InstrumentPanel {
       h('div', { class: 'inst-head' },
         h('span', { class: 'dot', style: { background: colorForTrack(t) } }),
         h('b', {}, t.name),
-        h('span', { class: 'muted' }, ` · ${pr.name} (${pr.kind === 'sample' ? 'sampled' : pr.kind === 'fx' ? 'sound effects' : 'synth'})`),
+        h('span', { class: 'muted' }, ` · ${pr.name} (${pr.kind === 'sample' ? 'sampled' : pr.kind === 'fx' ? 'sound effects' : pr.kind === 'layer' ? 'layered samples' : 'synth'})`),
         loading ? h('span', { class: 'loading' }, ' · loading samples…') : null,
         h('div', { class: 'spacer' }),
         h('button', {
