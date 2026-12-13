@@ -25,6 +25,7 @@ export function targetsFor(track) {
     { key: 'volume', label: 'Volume', min: -60, max: 6, unit: 'dB', def: 0 },
     { key: 'pan', label: 'Pan', min: -1, max: 1, unit: '', def: 0 },
   ];
+  if (track.type === 'instrument' || track.type === 'sampler') list.push({ key: 'bend', label: 'Pitch bend', min: -12, max: 12, unit: 'st', def: 0 });
   (track.fx || []).forEach((fx, i) => {
     const name = `${FX_TYPES[fx.type]?.name || fx.type}${countBefore(track.fx, i) ? ` ${countBefore(track.fx, i) + 1}` : ''}`;
     for (const k of AUTO_KEYS[fx.type] || []) {

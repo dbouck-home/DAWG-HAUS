@@ -1,4 +1,4 @@
-import { detuneNow, trackDetune, applyBend } from './bend.js';
+import { detuneNow, trackDetune, applyBend, bendParam, disposeBend } from './bend.js';
 // Sample-based instrument: plays the nearest recorded note, re-pitched to the requested note.
 // Samples load on demand and are shared between tracks using the same instrument.
 
@@ -54,6 +54,8 @@ export class Sampler {
 
   setPreset(pr) { this.preset = pr; }
 
+  get bendParam() { return bendParam(this); }
+
   setBend(cents, time) { applyBend(this, cents, time); }
 
   pick(pitch) {
@@ -100,7 +102,7 @@ export class Sampler {
     src.connect(filter).connect(amp).connect(this.output);
     src.start(t);
     const voice = { pitch, start: t, src, amp, releasedAt: null };
-    trackDetune(this, voice, [{ param: src.detune, base: 0 }]);
+    trackDetune(this, voice, [{ param: src.detune }], src);
     src.onended = () => this.cleanup(voice);
     this.voices.push(voice);
     return voice;
@@ -157,5 +159,5 @@ export class Sampler {
     this.sustained.clear();
   }
 
-  dispose() { this.allNotesOff(); }
+  dispose() { this.allNotesOff(); setTimeout(() => disposeBend(this), 3000); }
 }

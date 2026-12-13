@@ -47,11 +47,12 @@ export const PRESETS = [
   S('cello', 'Cello', 'Strings', 'cello', { attack: 0.04, release: 0.45 }),
   S('contrabass', 'Double Bass', 'Strings', 'contrabass', { attack: 0.03, release: 0.4, gain: 1.0 }),
   S('harp', 'Harp', 'Guitar & Plucked', 'harp', { release: 0.9 }),
-  // guitars and electric bass are DAWG HAUS's own plucked-string models, pre-rendered to samples
+  // guitars are DAWG HAUS's own plucked-string models, pre-rendered to samples
   S('guitar-acoustic', 'Acoustic Guitar', 'Guitar & Plucked', 'guitar-acoustic', { release: 0.5 }),
   S('guitar-nylon', 'Nylon Guitar', 'Guitar & Plucked', 'guitar-nylon', { release: 0.5 }),
   S('guitar-electric', 'Electric Guitar', 'Guitar & Plucked', 'guitar-electric', { release: 0.4 }),
-  S('bass-electric', 'Electric Bass', 'Bass', 'bass-electric', { release: 0.2, gain: 1.0 }),
+  // a real Squier Jazz bass (Karoryfer Growlybass, CC0), recorded direct — the filter adds a little amp warmth
+  S('bass-electric', 'Electric Bass', 'Bass', 'bass-electric', { release: 0.12, gain: 1.0, cutoff: 3200 }),
   S('xylophone', 'Xylophone', 'Mallets', 'xylophone', { release: 0.6 }),
   S('marimba', 'Marimba', 'Mallets', 'marimba', { release: 0.6 }),
   S('vibraphone', 'Vibraphone', 'Mallets', 'vibraphone', { release: 1.2 }),
@@ -82,6 +83,63 @@ export const PRESETS = [
     amp: { attack: 0.005, decay: 0.25, sustain: 0.75, release: 0.15 },
     filterEnv: { attack: 0.005, decay: 0.35, sustain: 0.25, release: 0.2 },
     gain: 0.35,
+  },
+  {
+    // classic "supersaw": five detuned sawtooths, bright and wide
+    id: 'saw-synth', name: 'Saw Synth', category: 'Synth', kind: 'synth',
+    mono: false,
+    osc: [
+      { type: 'sawtooth', detune: -18, octave: 0, gain: 0.22 },
+      { type: 'sawtooth', detune: -7, octave: 0, gain: 0.22 },
+      { type: 'sawtooth', detune: 0, octave: 0, gain: 0.25 },
+      { type: 'sawtooth', detune: 7, octave: 0, gain: 0.22 },
+      { type: 'sawtooth', detune: 18, octave: 0, gain: 0.22 },
+    ],
+    filter: { type: 'lowpass', cutoff: 3800, q: 1.2, envAmount: 3000 },
+    amp: { attack: 0.006, decay: 0.4, sustain: 0.8, release: 0.3 },
+    filterEnv: { attack: 0.005, decay: 0.5, sustain: 0.4, release: 0.3 },
+    gain: 0.24,
+  },
+  {
+    id: 'saw-lead', name: 'Saw Lead', category: 'Lead', kind: 'synth',
+    mono: true, glide: 0.05,
+    osc: [
+      { type: 'sawtooth', detune: -9, octave: 0, gain: 0.4 },
+      { type: 'sawtooth', detune: 9, octave: 0, gain: 0.4 },
+      { type: 'sawtooth', detune: 0, octave: 1, gain: 0.12 },
+    ],
+    filter: { type: 'lowpass', cutoff: 2600, q: 3, envAmount: 4000 },
+    amp: { attack: 0.004, decay: 0.3, sustain: 0.85, release: 0.15 },
+    filterEnv: { attack: 0.004, decay: 0.25, sustain: 0.5, release: 0.15 },
+    gain: 0.3,
+  },
+  {
+    id: 'saw-bass', name: 'Saw Bass', category: 'Bass', kind: 'synth',
+    mono: true, glide: 0.03,
+    osc: [
+      { type: 'sawtooth', detune: -5, octave: 0, gain: 0.45 },
+      { type: 'sawtooth', detune: 5, octave: 0, gain: 0.45 },
+      { type: 'sine', detune: 0, octave: -1, gain: 0.35 },
+    ],
+    filter: { type: 'lowpass', cutoff: 420, q: 5, envAmount: 1800 },
+    amp: { attack: 0.003, decay: 0.2, sustain: 0.8, release: 0.08 },
+    filterEnv: { attack: 0.003, decay: 0.18, sustain: 0.2, release: 0.1 },
+    gain: 0.36,
+  },
+  {
+    id: 'saw-pad', name: 'Saw Pad', category: 'Pad', kind: 'synth',
+    mono: false,
+    osc: [
+      { type: 'sawtooth', detune: -22, octave: 0, gain: 0.2 },
+      { type: 'sawtooth', detune: -8, octave: 0, gain: 0.2 },
+      { type: 'sawtooth', detune: 8, octave: 0, gain: 0.2 },
+      { type: 'sawtooth', detune: 22, octave: 0, gain: 0.2 },
+      { type: 'sawtooth', detune: 0, octave: -1, gain: 0.15 },
+    ],
+    filter: { type: 'lowpass', cutoff: 1500, q: 0.8, envAmount: 1600 },
+    amp: { attack: 0.9, decay: 1, sustain: 0.9, release: 1.6 },
+    filterEnv: { attack: 1.5, decay: 1.5, sustain: 0.7, release: 1.5 },
+    gain: 0.22,
   },
   {
     id: 'string-pad', name: 'Synth String Pad', category: 'Pad', kind: 'synth',

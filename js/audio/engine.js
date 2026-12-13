@@ -153,7 +153,8 @@ export class Engine {
   }
 
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
-  emit(ev, ...a) { (this.listeners[ev] || []).forEach((f) => f(...a)); }
+  emit(ev, ...a) { (this.listeners[ev] || []).slice().forEach((f) => f(...a)); }
+  off(ev, fn) { this.listeners[ev] = (this.listeners[ev] || []).filter((f) => f !== fn); }
 
   /** Create the AudioContext (must follow a user gesture). */
   ensureContext() {
@@ -356,7 +357,8 @@ export class Engine {
       for (const lane of t.automation || []) {
         for (const pr of this.resolve(t, lane.target)) {
           pr.param.cancelScheduledValues(now);
-          pr.param.setValueAtTime(pr.param.value, now);
+          // a drawn pitch bend lets go when the song stops, like a wheel springing back
+          pr.param.setValueAtTime(lane.target === 'bend' ? 0 : pr.param.value, now);
         }
       }
     }
@@ -369,6 +371,7 @@ export class Engine {
     if (!ch) return [];
     if (target === 'volume') return [{ param: ch.fader.gain, map: dbToGain }];
     if (target === 'pan') return [{ param: ch.panner.pan, map: (v) => v }];
+    if (target === 'bend') { const pb = ch.instrument?.bendParam; return pb ? [{ param: pb, map: (v) => v * 100 }] : []; }
     if (target.startsWith('fx:')) {
       const [, id, key] = target.split(':');
       const inst = ch.fx.insts.get(id);
@@ -606,12 +609,18 @@ export class Engine {
     const ctx = this.ctx;
     const src = ctx.createMediaStreamSource(stream);
     const gain = ctx.createGain();
-    const chCount = stream.getAudioTracks()[0]?.getSettings?.().channelCount || 1;
-    if (channel !== 'both' && chCount > 1) {
-      const split = ctx.createChannelSplitter(2);
-      src.connect(split);
+    const chCount = stream.getAudioTracks()[0]?.getSettings?.().channelCount || src.channelCount || 1;
+    // per-channel meters (Input 1 / Input 2) so you can see which socket your instrument is on
+    const split = ctx.createChannelSplitter(2);
+    src.connect(split);
+    const chAnalysers = [0, 1].map((i) => { const a = ctx.createAnalyser(); a.fftSize = 1024; split.connect(a, i); return a; });
+    if (channel !== 'both') {
       split.connect(gain, channel === '2' ? 1 : 0);
     } else {
+      // average the channels into mono, so an instrument on either input is recorded and monitored
+      gain.channelCount = 1;
+      gain.channelCountMode = 'explicit';
+      gain.channelInterpretation = 'speakers';
       src.connect(gain);
     }
     const analyser = ctx.createAnalyser();
@@ -628,7 +637,8 @@ export class Engine {
     const track = stream.getAudioTracks()[0];
     const settings = track.getSettings?.() || {};
     const inp = {
-      key, stream, src, gain, analyser, recorder, monitor, sink, deviceId: deviceId || '', channel, channels: chCount,
+      key, stream, src, gain, analyser, recorder, monitor, sink, deviceId: deviceId || '', channel, channels: chCount, chAnalysers,
+      wanted: deviceId || '', got: track.getSettings?.().deviceId || '',
       label: track.label || 'Microphone', latency: settings.latency || 0.01, buf: new Float32Array(1024), monitorTo: null,
     };
     recorder.port.onmessage = (e) => this.onRecorderMessage(e.data, inp);
@@ -675,6 +685,17 @@ export class Engine {
     if (!this.input) return;
     if (!this.audioRec) for (const inp of [...(this.inputs?.values() || [])]) this.dropInput(inp);
     this.input = null;
+  }
+
+  /** Peak level of each raw input channel [in1, in2] of the current input (before the channel choice). */
+  channelPeaks() {
+    if (!this.input?.chAnalysers) return [0, 0];
+    return this.input.chAnalysers.map((a) => {
+      a.getFloatTimeDomainData(this.input.buf);
+      let m = 0;
+      for (const v of this.input.buf) { const x = Math.abs(v); if (x > m) m = x; }
+      return m;
+    });
   }
 
   inputPeak() {
@@ -794,7 +815,9 @@ export class Engine {
     const wanted = Math.max(0, Math.round((r.endTime - r.startTime) * r.sampleRate));
     const data = all.slice(skip, skip + wanted);
     if (data.length < r.sampleRate * 0.05) return; // too short to keep
-    this.emit('audio-recorded', { trackId: r.trackId, startTick: r.startTick, data, sampleRate: r.sampleRate });
+    let peak = 0;
+    for (let i = 0; i < data.length; i++) { const a = Math.abs(data[i]); if (a > peak) peak = a; }
+    this.emit('audio-recorded', { trackId: r.trackId, startTick: r.startTick, data, sampleRate: r.sampleRate, peak, inputLabel: r.input.label, channel: r.input.channel });
   }
 
   scheduleAutomation(from, to, time, tempo, p) {
@@ -904,6 +927,11 @@ export class Engine {
   liveBend(trackId, semis) {
     this.ensureContext();
     this.channels.get(trackId)?.instrument?.setBend?.(semis * 100, this.ctx.currentTime);
+    // while recording MIDI on this track, the wheel is written into a Pitch bend lane
+    if (this.recording && !this.audioRec && trackId === this.recordTrackId && this.playing) {
+      this.bendRec ||= [];
+      this.bendRec.push({ t: Math.round(this.currentTick()), v: Math.round(semis * 100) / 100 });
+    }
   }
 
   liveNoteOn(trackId, pitch, vel) {
@@ -964,7 +992,9 @@ export class Engine {
     this.recording = false;
     const notes = this.recorded.filter((n) => n.d);
     this.recorded = [];
-    if (notes.length) this.emit('recorded', { trackId: this.recordTrackId, notes });
+    const bends = this.bendRec || [];
+    this.bendRec = null;
+    if (notes.length || bends.length) this.emit('recorded', { trackId: this.recordTrackId, notes, bends, endTick: Math.round(atTick) });
     this.emit('transport');
   }
 

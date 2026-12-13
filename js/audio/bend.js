@@ -1,24 +1,38 @@
 // Pitch bend + global tuning shared by the melodic instruments.
-// Each voice keeps a list of detune params; `tuning.cents` (song tuning, A4 ≠ 440) is read when a note
-// starts, and setBend() glides every sounding voice to the new bend.
+// Song tuning (A4 ≠ 440) is set on each voice when it starts. Pitch bend is one ConstantSource per
+// instrument (offset in cents) wired into every sounding voice's detune, so the wheel, the arrow keys
+// and recorded/drawn "Pitch bend" automation all move notes that are already playing.
 
 export function detuneNow(inst) {
-  return (inst.tuning?.cents || 0) + (inst.bend || 0);
+  return inst.tuning?.cents || 0;
 }
 
-/** Remember a voice's detune params so a later bend can move them. base = the param's own detune in cents. */
-export function trackDetune(inst, voice, params) {
-  voice.tune = inst.tuning?.cents || 0;
-  voice.detunes = params;
+/** The instrument's bend source (cents), made on first use. */
+export function bendParam(inst) {
+  if (!inst.bendSrc) {
+    const src = inst.ctx.createConstantSource();
+    src.offset.value = 0;
+    src.start();
+    inst.bendSrc = src;
+  }
+  return inst.bendSrc.offset;
+}
+
+/** Wire a new voice's detune params to the bend source; unwire when the voice's source ends. */
+export function trackDetune(inst, voice, params, endedNode) {
+  bendParam(inst);
+  for (const d of params) inst.bendSrc.connect(d.param);
+  const node = endedNode || params[0]?.node;
+  node?.addEventListener?.('ended', () => { for (const d of params) { try { inst.bendSrc.disconnect(d.param); } catch { /* gone */ } } });
 }
 
 export function applyBend(inst, cents, time = inst.ctx.currentTime) {
-  inst.bend = cents;
-  for (const v of inst.voices) {
-    if (!v.detunes || (v.releasedAt && v.releasedAt < time)) continue;
-    for (const d of v.detunes) {
-      d.param.cancelScheduledValues(time);
-      d.param.setTargetAtTime(d.base + v.tune + cents, time, 0.006);
-    }
-  }
+  const p = bendParam(inst);
+  p.cancelScheduledValues(time);
+  p.setTargetAtTime(cents, time, 0.006);
+}
+
+export function disposeBend(inst) {
+  try { inst.bendSrc?.stop(); inst.bendSrc?.disconnect(); } catch { /* ignore */ }
+  inst.bendSrc = null;
 }

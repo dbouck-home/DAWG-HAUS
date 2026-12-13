@@ -44,6 +44,14 @@ Installed copies pick up the update the next time they're opened.
 - Multitrack recording: press ● on several audio track headers to arm them, give each its own input / channel in the Instrument tab, then press R — they all record at once
 - Right-click a recorded drum take (or its track) → Make MIDI drum track: finds the kicks, snares and hi-hats, snaps them to the grid if you like, and writes a new drum-machine track (and mutes the original)
 
+## New in 0.8.4
+
+- Pitch bend: hold ↑ / ↓ to push the wheel (with notes selected in the piano roll, the arrows still move notes); a wheel now sits beside the piano roll's keys; bends recorded while recording MIDI go into a Pitch bend automation lane you can edit or draw
+- Saw synths: Saw Synth (supersaw), Saw Lead, Saw Bass, Saw Pad
+- Electric Bass is now a real recorded Squier Jazz bass (Karoryfer Growlybass, CC0)
+- Export: warns about muted/soloed tracks (with "include them anyway"), waits for every instrument and drum-pad sound, reports any that couldn't load, and can save a MIDI file (.mid)
+- Recording: the selected audio track always records (even with other tracks armed); Inputs 1 + 2 is now a true mix (so an instrument on input 2 is recorded and monitored); Input 1 / Input 2 meters and "Find my instrument"; a warning if a take comes in silent or Chrome swapped the device
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

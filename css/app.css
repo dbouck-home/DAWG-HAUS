@@ -475,3 +475,12 @@ button { cursor: pointer; }
 .sp-btns { display: flex; gap: 3px; }
 .sp-act { padding: 1px 5px; font-size: 11px; border-radius: 4px; border: 1px solid #2c3a48; background: #1b2530; color: #cfd8e2; cursor: pointer; }
 .sp-act.recording, .pbtn.recording { background: #d9364f; color: #fff; }
+
+.in-meter.small { height: 6px; }
+.hint.warn { color: #ffb020; }
+
+.pr-main { flex: 1; min-height: 0; display: flex; }
+.pr-main .pr-body { flex: 1; min-width: 0; }
+.bend.compact { width: 40px; padding: 4px 0; border-top: 1px solid var(--line, #22303d); border-right: 1px solid var(--line, #22303d); background: #12171d; }
+.bend.compact .bend-slot { width: 22px; }
+.bend.compact .bend-range { width: 36px; }

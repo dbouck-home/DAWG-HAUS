@@ -1,3 +1,4 @@
+import { createBendWheel } from './bendwheel.js';
 // Piano roll editor for MIDI clips.
 // Double-click empty space to add a note, drag notes to move them, drag a note's right edge to resize,
 // double-click or right-click a note to delete it, drag on empty space to box-select (Shift adds).
@@ -109,7 +110,9 @@ export class PianoRoll {
       this.scroll,
       h('div', { class: 'pr-vel-label', title: 'Velocity' }, 'Vel'),
       h('div', { class: 'pr-vel-wrap' }, this.velCanvas));
-    this.root.append(h('div', { class: 'pr' }, toolbar, this.body, this.empty));
+    // pitch-bend wheel beside the keys: bends the clip's instrument (and records into its Pitch bend lane)
+    this.wheel = createBendWheel({ store: this.store, engine: this.engine, liveTrack: () => this.track?.id || null, compact: true });
+    this.root.append(h('div', { class: 'pr' }, toolbar, h('div', { class: 'pr-main' }, this.wheel, this.body), this.empty));
 
     this.scroll.addEventListener('scroll', () => this.draw());
     this.scroll.addEventListener('wheel', (e) => {
@@ -679,8 +682,9 @@ export class PianoRoll {
     if (ctrl && e.code === 'KeyD') { this.duplicate(); return true; }
     if (ctrl) return false;
     if (e.code === 'Delete' || e.code === 'Backspace') { this.deleteSelected(); return true; }
-    if (e.code === 'ArrowUp') { this.transpose(e.shiftKey ? 12 : 1); return true; }
-    if (e.code === 'ArrowDown') { this.transpose(e.shiftKey ? -12 : -1); return true; }
+    // ↑ / ↓ move selected notes; with nothing selected they push the pitch-bend wheel
+    if (e.code === 'ArrowUp' && this.sel.size) { this.transpose(e.shiftKey ? 12 : 1); return true; }
+    if (e.code === 'ArrowDown' && this.sel.size) { this.transpose(e.shiftKey ? -12 : -1); return true; }
     if (e.code === 'ArrowLeft') { this.nudge(-1); return true; }
     if (e.code === 'ArrowRight') { this.nudge(1); return true; }
     if (e.code === 'KeyQ') { this.quantize(this.quant); return true; }

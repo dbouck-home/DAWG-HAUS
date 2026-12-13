@@ -96,11 +96,11 @@ export function confirmBox(title, text, okLabel = 'OK', danger = false) {
 }
 
 let toastTimer;
-export function toast(msg) {
+export function toast(msg, ms = 4000) {
   const el = document.getElementById('status-msg');
   el.textContent = msg;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+  toastTimer = setTimeout(() => { el.textContent = ''; }, ms);
 }
 
 /** Small popup menu at screen x/y. items: [{ label, onClick, disabled }] or '-' for a divider. */

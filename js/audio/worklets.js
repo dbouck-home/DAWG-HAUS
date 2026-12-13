@@ -36,12 +36,12 @@ class RecorderProcessor extends AudioWorkletProcessor {
     const inp = inputs[0];
     const out = outputs[0];
     if (inp && inp.length) {
-      for (let c = 0; c < out.length; c++) out[c].set(inp[Math.min(c, inp.length - 1)]);
+      // mono mix of the input (what gets recorded and monitored)
+      const n = inp[0].length;
+      const m = new Float32Array(n);
+      for (let c = 0; c < inp.length; c++) { const ch = inp[c]; for (let i = 0; i < n; i++) m[i] += ch[i] / inp.length; }
+      for (let c = 0; c < out.length; c++) out[c].set(m);
       if (this.recording) {
-        // mono mix of the input
-        const n = inp[0].length;
-        const m = new Float32Array(n);
-        for (let c = 0; c < inp.length; c++) { const ch = inp[c]; for (let i = 0; i < n; i++) m[i] += ch[i] / inp.length; }
         this.buf.push(m);
         this.size += n;
         if (this.size >= 16384) this.flush();

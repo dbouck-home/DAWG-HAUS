@@ -8,10 +8,12 @@ import { PianoRoll } from './ui/pianoroll.js';
 import { Dock, InstrumentPanel, OnscreenKeyboard } from './ui/dock.js';
 import { BeatEditor } from './ui/drumeditor.js';
 import { FxPanel } from './ui/fxpanel.js';
+import { buildMidiFile, midiTrackCount } from './midifile.js';
 import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick } from './export.js';
 import { KITS, getKit, kitFor } from './audio/drums.js';
 import { audition, stopAudition } from './audio/audition.js';
 import { openTuner } from './ui/tuner.js';
+import { arrowBend } from './ui/bendwheel.js';
 import { ChordPad, keyName, NOTE_NAMES } from './ui/chords.js';
 import { analyzeAudio, keyFromNotes, detectDrumHits } from './audio/analyze.js';
 import { AUDIO_KINDS, demoProject, newProject, newTrack, newClip, migrateProject, splitClip, uid } from './project.js';
@@ -57,6 +59,8 @@ async function boot() {
   Object.assign(store.ui, { showTempo: false });
   const liveTrackId = () => { const t = store.selectedTrack(); return t && t.type !== 'audio' ? t.id : null; };
   const onscreenKb = new OnscreenKeyboard({ store, engine, root: $('kb-root'), liveTrack: liveTrackId });
+  // ↑ / ↓ arrow keys = pitch-bend wheel for the instrument you're playing
+  const arrows = arrowBend({ store, engine, liveTrack: () => { const t = store.selectedTrack(); return t && (t.type === 'instrument' || t.type === 'sampler') ? t.id : null; } });
   const chordPad = new ChordPad({ store, engine, root: $('chord-root'), liveTrack: () => { const t = store.selectedTrack(); return t && (t.type === 'instrument' || t.type === 'sampler') ? t.id : null; } });
   const dock = new Dock({ store, onChange: () => { renderDock(); renderTransportFields(); timeline.layout(); } });
 
@@ -154,7 +158,20 @@ async function boot() {
   });
   engine.on('transport', renderTransportFields);
   engine.on('audio-loaded', () => timeline.render());
-  engine.on('audio-recorded', async ({ trackId, startTick, data, sampleRate }) => {
+  engine.on('audio-recorded', async ({ trackId, startTick, data, sampleRate, peak, inputLabel, channel }) => {
+    if (peak != null && peak < 0.003) {
+      setTimeout(() => openModal({
+        title: 'That take is silent',
+        width: '500px',
+        body: h('div', {},
+          h('p', {}, `Nothing came in on “${inputLabel}”${channel && channel !== 'both' ? ` (Input ${channel} only)` : ''} while "${store.track(trackId)?.name}" was recording.`),
+          h('ul', {},
+            h('li', {}, 'Open this track’s Instrument tab and play: the Input 1 and Input 2 meters show which socket your bass or mic is on. “🔎 Find my instrument” picks it for you.'),
+            h('li', {}, 'Check the interface’s gain knob for that input is turned up, and its Direct Monitor / Mix knob isn’t only on “Direct”.'),
+            h('li', {}, 'Make sure the interface (not “Default”) is chosen as the Input device.'))),
+        buttons: [{ label: 'OK', kind: 'primary', onClick: () => { store.setUI({ selectedTrackId: trackId }); dock.show('instrument'); } }],
+      }), 400);
+    }
     const audioId = `aud_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     try { await saveAudio({ id: audioId, sampleRate, data }); } catch (e) { toast(`Could not save the recording: ${e.message}`); return; }
     const buf = engine.ctx.createBuffer(1, data.length, sampleRate);
@@ -280,7 +297,8 @@ async function boot() {
     const armed = store.project.tracks.filter((x) => x.type === 'audio' && x.armed);
     if (t.type === 'audio' || armed.length) {
       // multitrack: every armed audio track records from its own input; otherwise just the selected one
-      const list = armed.length ? armed : [t];
+      // the selected audio track always records too, even if it isn't armed
+      const list = t.type === 'audio' && !armed.includes(t) ? [t, ...armed] : armed.length ? armed : [t];
       const takes = [];
       try {
         if (t.type === 'audio') await engine.openInput(t.input?.deviceId, t.input?.channel || 'both');
@@ -301,7 +319,29 @@ async function boot() {
     toast(`Recording on "${t.name}" — play your MIDI or computer keyboard.`);
   }
 
-  engine.on('recorded', ({ trackId, notes }) => {
+  engine.on('recorded', ({ trackId, notes, bends = [], endTick }) => {
+    if (bends.length) {
+      // thin the wheel movement (keep turns and every return to centre) and add it to the Pitch bend lane
+      const pts = [];
+      for (const b of bends) {
+        const last = pts[pts.length - 1];
+        if (last && b.t - last.t < 20 && Math.abs(b.v - last.v) < 0.15 && b.v !== 0) continue;
+        pts.push(b);
+      }
+      const from = bends[0].t;
+      const to = Math.max(endTick || 0, bends[bends.length - 1].t);
+      store.mutate((p) => {
+        const t = p.tracks.find((x) => x.id === trackId);
+        if (!t) return;
+        t.automation ||= [];
+        let lane = t.automation.find((a) => a.target === 'bend');
+        if (!lane) { lane = { id: uid('au'), target: 'bend', points: [] }; t.automation.push(lane); }
+        lane.points = [...lane.points.filter((q) => q.t < from - 1 || q.t > to), { t: Math.max(0, from - 1), v: 0 }, ...pts, { t: to, v: 0 }]
+          .sort((a, b) => a.t - b.t);
+        t.showAuto = true;
+      });
+      if (!notes.length) { toast('Recorded the pitch-bend wheel into the Pitch bend lane.'); return; }
+    }
     const m = new MeterMap(store.project.meters);
     const first = Math.min(...notes.map((n) => n.tick));
     const last = Math.max(...notes.map((n) => n.tick + n.d));
@@ -447,7 +487,12 @@ async function boot() {
       h('option', { value: 'mp3-192', selected: true }, 'MP3 · 192 kbps (smaller file)'),
       h('option', { value: 'mp3-128' }, 'MP3 · 128 kbps (smallest)'),
       h('option', { value: 'wav-16' }, 'WAV · 16-bit (CD quality, large)'),
-      h('option', { value: 'wav-24' }, 'WAV · 24-bit (studio, largest)'));
+      h('option', { value: 'wav-24' }, 'WAV · 24-bit (studio, largest)'),
+      h('option', { value: 'mid-0' }, `MIDI file (.mid) — the notes of ${midiTrackCount(p)} instrument/drum track${midiTrackCount(p) === 1 ? '' : 's'}, for other apps`));
+    // tracks left out by mute/solo
+    const anySolo = p.tracks.some((t) => t.solo);
+    const silent = p.tracks.filter((t) => t.mute || (anySolo && !t.solo));
+    const allChk = h('input', { type: 'checkbox', checked: false });
     const rangeSel = h('select', {},
       h('option', { value: 'song' }, 'Whole song'),
       hasLoop ? h('option', { value: 'loop' }, 'Loop region only') : null);
@@ -467,6 +512,8 @@ async function boot() {
         h('label', { class: 'row' }, h('span', {}, 'Sample rate'), srSel),
         h('label', { class: 'row' }, h('span', {}, 'Ending tail (s)'), tailIn),
         h('label', { class: 'row' }, h('span', {}, 'Normalize'), h('span', { class: 'chk' }, normChk, ' make it as loud as possible without clipping')),
+        silent.length ? h('div', { class: 'hint warn' }, `⚠ ${silent.length} track${silent.length === 1 ? ' is' : 's are'} muted or soloed out and won't be heard: ${silent.map((t) => t.name).join(', ')}.`) : null,
+        silent.length ? h('label', { class: 'row' }, h('span', {}, ''), h('span', { class: 'chk' }, allChk, ' include them anyway (ignore mute and solo)')) : null,
         bar, status),
       buttons: [
         { label: 'Close' },
@@ -477,14 +524,25 @@ async function boot() {
             busy = true;
             const [kind, q] = fmtSel.value.split('-');
             const setP = (f, msg) => { bar.firstChild.style.width = `${Math.round(f * 100)}%`; status.textContent = msg; };
+            if (kind === 'mid') {
+              if (!midiTrackCount(store.project)) { setP(0, 'There are no MIDI notes to export — the MIDI file holds instrument and drum tracks, not recordings.'); busy = false; return false; }
+              const fname = `${nameIn.value.trim() || 'song'}.mid`;
+              download(buildMidiFile(store.project), fname);
+              setP(1, `Done — saved ${fname}. Recorded audio isn't in a MIDI file; use MP3 or WAV for the full mix.`);
+              busy = false;
+              return false;
+            }
+            const proj = JSON.parse(JSON.stringify(store.project));
+            if (allChk.checked) proj.tracks.forEach((t) => { t.mute = false; t.solo = false; });
             (async () => {
               try {
                 engine.stop();
                 setP(0, 'Rendering the song…');
-                const buf = await renderSong(store.project, engine, {
+                const buf = await renderSong(proj, engine, {
                   range: rangeSel.value, sampleRate: +srSel.value, tail: Math.max(0, +tailIn.value || 0),
                   onProgress: (f) => setP(kind === 'mp3' ? f * 0.6 : f * 0.95, `Rendering… ${Math.round(f * 100)}%`),
                 });
+                if (buf.failed?.length) toast(`Some instruments couldn't load and are missing from the export: ${buf.failed.join(', ')}. Play the song once while online, then export again.`, 10000);
                 if (normChk.checked) normalize(buf);
                 let blob;
                 if (kind === 'wav') { setP(0.97, 'Writing the WAV file…'); blob = encodeWav(buf, +q); }
@@ -664,7 +722,7 @@ async function boot() {
     noteOff: (p) => { const id = midiHeld.get(p) ?? liveTrack(); midiHeld.delete(p); if (id) engine.liveNoteOff(id, p); },
     sustain: (on) => { const id = liveTrack(); if (id) engine.liveSustain(id, on); },
     panic: () => engine.allLiveOff(),
-    bend: (v) => { const id = liveTrack(); if (id) engine.liveBend(id, v * (store.ui.bendRange || 2)); engine.emit('bend', v); },
+    bend: (v) => { const id = liveTrackId(); if (id) engine.liveBend(id, v * (store.ui.bendRange || 2)); engine.emit('bend', v); },
     status: (text, devices) => {
       const el = $('midi-status');
       el.textContent = text;
@@ -697,6 +755,7 @@ async function boot() {
     if (dock.open && dock.tab === 'pianoroll' && editor().handleKey(e)) { e.preventDefault(); return; }
     const ctrl = e.ctrlKey || e.metaKey;
     if (!ctrl && dock.open && dock.tab === 'chords' && chordPad.handleKey(e, true)) return;
+    if (!ctrl && !e.altKey && arrows.down(e)) return;
     if (ctrl && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return; }
     if (ctrl && e.code === 'KeyY') { e.preventDefault(); store.redo(); return; }
     if (ctrl && e.code === 'KeyS') { e.preventDefault(); splitAtPlayhead(); return; }
@@ -730,6 +789,7 @@ async function boot() {
     }
   });
   document.addEventListener('keyup', (e) => {
+    if (arrows.up(e)) return;
     if (chordPad.handleKey(e, false)) return;
     const n = held.get(e.code);
     if (n) { held.delete(e.code); engine.liveNoteOff(n.trackId, n.pitch); }
@@ -1095,6 +1155,10 @@ async function boot() {
     if (engine.ctx) {
       headers.updateMeters();
       if (instPanel.inputMeter?.isConnected) instPanel.inputMeter.style.width = `${Math.min(100, Math.sqrt(engine.inputPeak()) * 100)}%`;
+      if (instPanel.chMeters?.[0]?.isConnected) {
+        const pk = engine.channelPeaks();
+        instPanel.chMeters.forEach((el, i) => { el.style.width = `${Math.min(100, Math.sqrt(pk[i]) * 100)}%`; });
+      }
       if (dock.open && dock.tab === 'mixer') mixer.updateMeters();
     }
     requestAnimationFrame(frame);

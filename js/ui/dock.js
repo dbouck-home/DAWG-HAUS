@@ -3,6 +3,7 @@ import { PRESETS, CATEGORY_COLORS, getPreset, paramDefs, paramValue, colorForTra
 import { KEYMAP } from '../midi.js';
 import { KITS, getKit, kitFor, PAD_PARAMS, padSetting } from '../audio/drums.js';
 import { audition } from '../audio/audition.js';
+import { createBendWheel } from './bendwheel.js';
 import { detectDrumHits } from '../audio/analyze.js';
 import { AUDIO_KINDS } from '../project.js';
 
@@ -243,8 +244,34 @@ InstrumentPanel.prototype.renderAudio = function renderAudio(t) {
     const gainLabel = h('span', { class: 'pval' }, `${(inp.gain || 0) > 0 ? '+' : ''}${(inp.gain || 0).toFixed(1)} dB`);
     const lat = +localStorage.getItem('dawg:latencyMs') || 0;
     const latLabel = h('span', { class: 'pval' }, `${lat > 0 ? '+' : ''}${lat} ms`);
+    this.chMeters = [h('i'), h('i')];
+    // Find my instrument: listen for 4 seconds and pick the input socket that has the signal
+    const finder = h('button', { class: 'pbtn', title: 'Play your instrument for a few seconds — DAWG HAUS picks the input it hears it on' }, '🔎 Find my instrument');
+    finder.onclick = async () => {
+      const sums = [0, 0];
+      finder.disabled = true;
+      for (let i = 0; i < 40; i++) {
+        finder.textContent = `Play now… ${Math.ceil((40 - i) / 10)}`;
+        const pk = eng.channelPeaks();
+        sums[0] += pk[0]; sums[1] += pk[1];
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      finder.disabled = false;
+      finder.textContent = '🔎 Find my instrument';
+      const [a, b] = sums.map((x) => x / 40);
+      if (Math.max(a, b) < 0.003) { alert(`Nothing was heard on “${eng.input.label}”. Check that the instrument is plugged into the interface, the interface's gain knob is up, and this is the right device in the list above.`); return; }
+      const ch = a > b * 3 ? '1' : b > a * 3 ? '2' : 'both';
+      setInput({ channel: ch });
+      await open(inp.deviceId, ch);
+      alert(ch === 'both' ? 'Heard it on both inputs — keeping Inputs 1 + 2 (mixed).' : `Found it on Input ${ch} — this track now records Input ${ch} only.`);
+    };
+    const wrongDevice = eng.input.wanted && eng.input.got && eng.input.wanted !== eng.input.got;
     left.append(
-      h('div', { class: 'prow' }, h('span', { class: 'plabel' }, 'Input level'), h('div', { class: 'in-meter' }, this.inputMeter), h('span', { class: 'pval' }, '')),
+      wrongDevice ? h('div', { class: 'hint warn' }, `⚠ The chosen device couldn't be opened, so Chrome is using “${eng.input.label}” instead. Plug the interface in, press ↻ and pick it again.`) : null,
+      h('div', { class: 'prow' }, h('span', { class: 'plabel' }, 'Input level'), h('div', { class: 'in-meter' }, this.inputMeter), h('span', { class: 'pval' }, 'recorded')),
+      h('div', { class: 'prow' }, h('span', { class: 'plabel', title: 'Raw level of each socket on your interface' }, 'Input 1'), h('div', { class: 'in-meter small' }, this.chMeters[0]),
+        h('span', { class: 'pval' }, eng.input.channels > 1 ? '' : 'mono device')),
+      h('div', { class: 'prow' }, h('span', { class: 'plabel' }, 'Input 2'), h('div', { class: 'in-meter small' }, this.chMeters[1]), finder),
       h('div', { class: 'prow' }, h('span', { class: 'plabel' }, 'Input gain'),
         h('input', {
           type: 'range', min: -24, max: 24, step: 0.5, value: inp.gain || 0,
@@ -653,40 +680,10 @@ export class OnscreenKeyboard {
     this.keys = new Map();
     this.down = new Set();
     engine.on('live', (p, on) => this.light(p, on));
-    engine.on('bend', (v) => this.showBend?.(v));
   }
 
-  /** Pitch-bend wheel: drag up/down, springs back to the middle when let go. */
   bendWheel() {
-    const range = () => this.store.ui.bendRange || 2;
-    const knob = h('div', { class: 'bend-knob' });
-    const slot = h('div', { class: 'bend-slot', title: 'Pitch bend — drag up or down; it springs back when you let go' }, h('div', { class: 'bend-mid' }), knob);
-    const readout = h('div', { class: 'bend-val' }, '0');
-    const show = (v) => {
-      knob.style.top = `${50 - v * 42}%`;
-      readout.textContent = v === 0 ? '0' : `${v > 0 ? '+' : ''}${(v * range()).toFixed(1)}`;
-    };
-    this.showBend = show;
-    const apply = (v) => { const id = this.liveTrack(); if (id) this.engine.liveBend(id, v * range()); show(v); };
-    let dragging = false;
-    const fromY = (y) => { const r = slot.getBoundingClientRect(); return Math.max(-1, Math.min(1, ((r.top + r.height / 2) - y) / (r.height * 0.42))); };
-    slot.addEventListener('pointerdown', (e) => { dragging = true; slot.setPointerCapture(e.pointerId); apply(fromY(e.clientY)); });
-    slot.addEventListener('pointermove', (e) => { if (dragging) apply(fromY(e.clientY)); });
-    const release = () => {
-      if (!dragging) return;
-      dragging = false;
-      // glide back to centre like a real spring-loaded wheel
-      const id = this.liveTrack();
-      if (id) this.engine.liveBend(id, 0);
-      knob.classList.add('spring'); show(0);
-      setTimeout(() => knob.classList.remove('spring'), 160);
-    };
-    slot.addEventListener('pointerup', release);
-    slot.addEventListener('pointercancel', release);
-    const rangeSel = h('select', { class: 'bend-range', title: 'How far the wheel bends', onchange: (e) => { this.store.ui.bendRange = +e.target.value; } },
-      [1, 2, 7, 12].map((n) => h('option', { value: n, selected: n === range() }, `±${n}`)));
-    show(0);
-    return h('div', { class: 'bend' }, h('div', { class: 'bend-label' }, 'Bend'), slot, readout, rangeSel);
+    return createBendWheel({ store: this.store, engine: this.engine, liveTrack: () => this.liveTrack() });
   }
 
   render() {

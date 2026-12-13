@@ -33,14 +33,25 @@ export async function renderSong(project, mainEngine, opts) {
   eng.setupContext(ctx);
   await eng.workletsReady;
   eng.sync();
-  // wait for sampled instruments and recordings to be ready
+  // wait for sampled instruments, drum samples and recordings to be ready
   const waits = [];
-  for (const ch of eng.channels.values()) if (ch.instrument?.loading) waits.push(ch.instrument.loading.catch(() => null));
+  const failed = [];
   for (const t of p.tracks) {
-    for (const c of t.clips) if (c.audioId && !eng.audioBuffers.has(c.audioId)) waits.push(eng.loadAudioBuffer(c.audioId));
-    if (t.sampler?.audioId && !eng.audioBuffers.has(t.sampler.audioId)) waits.push(eng.loadAudioBuffer(t.sampler.audioId));
+    const ch = eng.channels.get(t.id);
+    const hasNotes = t.clips.some((c) => c.notes?.length);
+    if (ch?.instrument?.loading) waits.push(ch.instrument.loading.catch(() => { if (hasNotes && !t.mute) failed.push(t.name); }));
+    const ids = new Set();
+    for (const c of t.clips) if (c.audioId) ids.add(c.audioId);
+    if (t.sampler?.audioId) ids.add(t.sampler.audioId);
+    for (const smp of Object.values(t.drums?.samples || {})) if (smp?.audioId) ids.add(smp.audioId);
+    for (const id of ids) if (!eng.audioBuffers.has(id)) waits.push(Promise.resolve(eng.loadAudioBuffer(id)).catch(() => null));
   }
   await Promise.all(waits);
+  // an instrument that still isn't ready would be silent in the file
+  for (const t of p.tracks) {
+    const inst = eng.channels.get(t.id)?.instrument;
+    if (inst && inst.ready === false && t.clips.some((c) => c.notes?.length) && !failed.includes(t.name)) failed.push(t.name);
+  }
 
   // schedule everything at once
   eng.playing = true;
@@ -56,6 +67,7 @@ export async function renderSong(project, mainEngine, opts) {
   }
   const buf = await ctx.startRendering();
   opts.onProgress?.(1);
+  buf.failed = failed;
   return buf;
 }
 

@@ -1,4 +1,4 @@
-import { detuneNow, trackDetune, applyBend } from './bend.js';
+import { detuneNow, trackDetune, applyBend, bendParam, disposeBend } from './bend.js';
 // Subtractive synthesizer used by the Phase 1 instrument presets.
 // Polyphonic, or monophonic with glide for mono presets.
 
@@ -24,6 +24,8 @@ export class Synth {
   setPreset(pr) { this.preset = pr; }
 
   setBend(cents, time) { applyBend(this, cents, time); }
+
+  get bendParam() { return bendParam(this); }
 
   noteOn(pitch, velocity = 100, time = this.ctx.currentTime) {
     const ctx = this.ctx;
@@ -82,7 +84,7 @@ export class Synth {
 
     this.lastFreq = freq;
     const voice = { pitch, start: t, amp, filter, oscs, releasedAt: null };
-    trackDetune(this, voice, oscs.map((osc, i) => ({ param: osc.detune, base: pr.osc[i].detune || 0 })));
+    trackDetune(this, voice, oscs.map((osc) => ({ param: osc.detune })), oscs[0]);
     oscs[0].onended = () => this.cleanup(voice);
     this.voices.push(voice);
     return voice;
@@ -151,5 +153,6 @@ export class Synth {
 
   dispose() {
     this.allNotesOff();
+    setTimeout(() => disposeBend(this), 3000);
   }
 }
