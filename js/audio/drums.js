@@ -159,13 +159,36 @@ const VOICES = {
     osc(ctx, 'triangle', p.freq * tune, t, 0.08).connect(filt(ctx, 'highpass', 600)).connect(envGain(ctx, t, v * 0.8, 0.0005, p.decay * s.decay)).connect(out);
     noise(ctx, t, 0.03).connect(filt(ctx, 'bandpass', 3000, 1.5)).connect(envGain(ctx, t, v * 0.4, 0.0005, 0.015)).connect(out);
   },
+  // Cowbell modelled on the classic analog design: two detuned square waves through a resonant band-pass,
+  // a hard "clank" at the hit that drops fast, then a ringing metallic tail — plus a stick click on top.
   cowbell(ctx, out, t, v, p, s) {
     const tune = Math.pow(2, s.tune / 12);
     const dec = p.decay * s.decay;
-    const sum = ctx.createGain();
-    sum.gain.value = 0.5;
-    for (const f of p.freqs) osc(ctx, 'square', f * tune, t, dec + 0.05).connect(sum);
-    sum.connect(filt(ctx, 'bandpass', p.freqs[1] * tune, 2)).connect(envGain(ctx, t, v * 1.2, 0.001, dec)).connect(out);
+    const [f1, f2] = p.freqs.map((f) => f * tune);
+    const mix = ctx.createGain();
+    mix.gain.value = 0.35;
+    for (const f of [f1, f2]) osc(ctx, 'square', f, t, dec + 0.1).connect(mix);
+    // the two bells' strongest partials, slightly inharmonic so it sounds like metal, not a chord
+    for (const [f, g] of [[f1 * 2.76, 0.12], [f2 * 1.98, 0.1]]) {
+      const pg = ctx.createGain(); pg.gain.value = g;
+      osc(ctx, 'sine', f, t, dec + 0.1).connect(pg).connect(mix);
+    }
+    const bp = filt(ctx, 'bandpass', p.center ? p.center * tune : f2 * 1.25, p.q || 2.2);
+    const bp2 = filt(ctx, 'bandpass', f1 * 1.02, 3.5); // body resonance on the low bell
+    const body = ctx.createGain(); body.gain.value = 0.5;
+    const hp = filt(ctx, 'highpass', 300 * tune, 0.7);
+    mix.connect(bp).connect(hp);
+    mix.connect(bp2).connect(body).connect(hp);
+    // two-stage envelope: loud clank for ~12 ms, then the ring decays
+    const env = ctx.createGain();
+    const pk = v * (p.level || 1.6);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(pk, t + 0.0015);
+    env.gain.exponentialRampToValueAtTime(pk * 0.38, t + 0.014);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.014 + dec);
+    hp.connect(env).connect(out);
+    // stick click
+    noise(ctx, t, 0.02).connect(filt(ctx, 'bandpass', 3800 * tune, 1.2)).connect(envGain(ctx, t, v * 0.35, 0.0005, 0.012)).connect(out);
   },
   shaker(ctx, out, t, v, p, s) {
     const dec = p.decay * s.decay;
@@ -229,6 +252,7 @@ export const KITS = [
       P(48, 'High Tom', 'tom', { f0: 180, fStart: 280, pitchDecay: 0.1, decay: 0.28, noise: 0.15 }),
       P(49, 'Crash', 'cymbal', { decay: 1.8, freq: 7500, wash: 0.5 }),
       P(51, 'Ride', 'cymbal', { decay: 1.4, freq: 8500, wash: 0.2, bell: 1150 }),
+      P(56, 'Cowbell', 'cowbell', { freqs: [565, 845], decay: 0.22 }),
     ],
   },
   {
@@ -241,7 +265,7 @@ export const KITS = [
       P(42, 'Closed Hat', 'hat', { decay: 0.03, freq: 12000, noiseMix: 0.2 }, { choke: 'hat' }),
       P(46, 'Open Hat', 'hat', { decay: 0.28, freq: 11000 }, { chokeBy: 'hat' }),
       P(37, 'Rim', 'rim', { freq: 2100, decay: 0.03 }),
-      P(56, 'Cowbell', 'cowbell', { freqs: [560, 830], decay: 0.18 }),
+      P(56, 'Cowbell', 'cowbell', { freqs: [560, 830], decay: 0.2 }),
       P(47, 'Perc', 'conga', { f0: 330, decay: 0.12, slap: 0.3 }),
       P(49, 'Crash', 'cymbal', { decay: 1.5, wash: 0.5 }),
     ],
@@ -257,6 +281,7 @@ export const KITS = [
       P(37, 'Rim', 'rim', { freq: 1500, decay: 0.04 }),
       P(70, 'Shaker', 'shaker', { decay: 0.07, freq: 6500 }),
       P(51, 'Ride', 'cymbal', { decay: 1.2, wash: 0.2, bell: 1000, freq: 6000 }),
+      P(56, 'Cowbell', 'cowbell', { freqs: [520, 780], decay: 0.25, level: 1.3 }),
     ],
   },
   {
@@ -270,6 +295,7 @@ export const KITS = [
       P(70, 'Shaker', 'shaker', { decay: 0.09, freq: 5000, attack: 0.02 }),
       P(75, 'Wood Block', 'claves', { freq: 1200, decay: 0.06 }),
       P(63, 'Bongo', 'conga', { f0: 260, decay: 0.15, slap: 0.15 }),
+      P(56, 'Cowbell', 'cowbell', { freqs: [500, 750], decay: 0.2, center: 950, level: 1.3 }),
     ],
   },
   {
@@ -302,6 +328,7 @@ export const KITS = [
       P(49, 'Crash', 'cymbal', { decay: 2.2, base: 34, freq: 6000, wash: 0.6 }),
       P(51, 'Ride', 'cymbal', { decay: 2.0, base: 36, freq: 7000, wash: 0.25, bell: 900 }),
       P(53, 'Ride Bell', 'cymbal', { decay: 1.2, base: 38, freq: 5000, wash: 0.1, bell: 1100 }),
+      P(56, 'Cowbell', 'cowbell', { freqs: [587, 871], decay: 0.35 }),
     ],
   },
   {

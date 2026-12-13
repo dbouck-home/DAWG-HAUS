@@ -52,6 +52,12 @@ Installed copies pick up the update the next time they're opened.
 - Export: warns about muted/soloed tracks (with "include them anyway"), waits for every instrument and drum-pad sound, reports any that couldn't load, and can save a MIDI file (.mid)
 - Recording: the selected audio track always records (even with other tracks armed); Inputs 1 + 2 is now a true mix (so an instrument on input 2 is recorded and monitored); Input 1 / Input 2 meters and "Find my instrument"; a warning if a take comes in silent or Chrome swapped the device
 
+## New in 0.8.5
+
+- New cowbell sound (two-stage "clank + ring" with a stick click), and every drum kit now has a cowbell (909, Boom Bap, Lo-Fi and Studio got one)
+- ➡ forward arrow next to ⬅ redoes what you undid
+- ↑ / ↓ bend on the Keyboard tab even right after using a drop-down (drop-downs now hand the keyboard back after you pick something)
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

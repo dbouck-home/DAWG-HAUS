@@ -103,6 +103,7 @@ async function boot() {
     $('btn-undo').disabled = !store.canUndo();
     $('btn-redo').disabled = !store.canRedo();
     $('btn-back').disabled = !store.canUndo();
+    $('btn-fwd').disabled = !store.canRedo();
   }
 
   function renderTransportFields() {
@@ -154,6 +155,8 @@ async function boot() {
       $('btn-undo').disabled = !store.canUndo();
       $('btn-redo').disabled = !store.canRedo();
       $('btn-back').disabled = !store.canUndo();
+      $('btn-fwd').disabled = !store.canRedo();
+    $('btn-fwd').disabled = !store.canRedo();
     }
   });
   engine.on('transport', renderTransportFields);
@@ -230,6 +233,9 @@ async function boot() {
   };
   $('btn-undo').onclick = () => store.undo();
   $('btn-back').onclick = () => store.undo();
+  $('btn-fwd').onclick = () => store.redo();
+  // after picking from a drop-down, give the keyboard back to the app (so ↑ / ↓ bend instead of changing the menu)
+  document.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && !e.target.closest('.modal')) setTimeout(() => e.target.blur(), 0); });
   // mouse back/forward buttons = undo/redo (and never navigate away from the song)
   window.addEventListener('mouseup', (e) => {
     if (e.button === 3) { e.preventDefault(); if (!isModalOpen()) store.undo(); }
@@ -751,7 +757,12 @@ async function boot() {
   const isTyping = (e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'range';
 
   document.addEventListener('keydown', (e) => {
-    if (isModalOpen() || isTyping(e)) return;
+    if (isModalOpen()) return;
+    // on the Keyboard tab the arrows always bend, even if a drop-down still has the focus
+    if (isTyping(e) && !(dock.open && dock.tab === 'keyboard' && e.target.tagName !== 'INPUT' && !e.ctrlKey && arrows.down(e))) {
+      if (isTyping(e)) return;
+    }
+    if (e.defaultPrevented && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) return;
     if (dock.open && dock.tab === 'pianoroll' && editor().handleKey(e)) { e.preventDefault(); return; }
     const ctrl = e.ctrlKey || e.metaKey;
     if (!ctrl && dock.open && dock.tab === 'chords' && chordPad.handleKey(e, true)) return;
