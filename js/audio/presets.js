@@ -108,7 +108,14 @@ export const PRESETS = [
   }),
   S('honky-tonk', 'Honky-Tonk Piano', 'Piano', 'grand-piano', { release: 0.45, unison: 22, cutoff: 6500 }),
   S('upright-dark', 'Dark Upright Piano', 'Piano', 'grand-piano', { release: 0.3, cutoff: 2400, q: 0.9, velSens: 0.9 }),
-  S('lofi-piano', 'Lo-Fi Piano', 'Piano', 'grand-piano', { release: 0.5, cutoff: 1500, q: 1.1, velSens: 0.5, vibrato: { rate: 0.55, depth: 14 }, gain: 1.05 }),
+  // Lo-fi piano: felt-muted, sampled-off-a-cassette piano — wow & flutter, notes a little out of tune,
+  // vinyl crackle, 10-bit grit, tape saturation and a boxy, band-limited tone
+  S('lofi-piano', 'Lo-Fi Piano', 'Piano', 'grand-piano', {
+    attack: 0.012, release: 0.6, cutoff: 2600, q: 0.8, velSens: 0.45,
+    vibrato: { rate: 0.45, depth: 16 },
+    lofi: { drift: 6, flutter: { rate: 6.5, depth: 3.5 }, crackle: 0.035, bits: 10, drive: 0.5, lowCut: 120, highCut: 3800, level: 0.6 },
+    gain: 0.95,
+  }),
   Y('toy-piano', 'Toy Piano', 'Piano', {
     osc: [
       { type: 'sine', gain: 0.5, fm: { ratio: 3.98, index: 1.1, decay: 0.25, sustain: 0.1 } },

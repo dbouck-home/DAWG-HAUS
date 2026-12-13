@@ -37,11 +37,54 @@ export function loadSampleSet(ctx, set) {
 
 const MAX_VOICES = 48;
 
+// ---- lo-fi helpers ----
+const crushCache = new Map();
+function crushCurve(bits) {
+  if (!crushCache.has(bits)) {
+    const n = 4096, c = new Float32Array(n), steps = Math.pow(2, bits - 1);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.round(x * steps) / steps; }
+    crushCache.set(bits, c);
+  }
+  return crushCache.get(bits);
+}
+const tapeCache = new Map();
+function tapeCurve(drive) {
+  if (!tapeCache.has(drive)) {
+    const n = 2048, c = new Float32Array(n), k = 1 + drive * 4;
+    // soft, slightly lopsided saturation, like tape
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = (Math.tanh(k * x + 0.08 * drive) - Math.tanh(0.08 * drive)) / Math.tanh(k); }
+    tapeCache.set(drive, c);
+  }
+  return tapeCache.get(drive);
+}
+const crackleCache = new WeakMap();
+function crackleBuf(ctx) {
+  let b = crackleCache.get(ctx);
+  if (!b) {
+    const sr = ctx.sampleRate, len = sr * 4;
+    b = ctx.createBuffer(1, len, sr);
+    const d = b.getChannelData(0);
+    let hiss = 0;
+    for (let i = 0; i < len; i++) { hiss = 0.92 * hiss + 0.08 * (Math.random() * 2 - 1); d[i] = hiss * 0.12; }
+    // sparse pops and ticks
+    for (let k = 0; k < 90; k++) {
+      const at = Math.floor(Math.random() * (len - 200));
+      const amp = (Math.random() < 0.15 ? 0.9 : 0.35) * (Math.random() < 0.5 ? -1 : 1);
+      const w = 2 + Math.floor(Math.random() * 20);
+      for (let j = 0; j < w * 4; j++) d[at + j] += amp * Math.exp(-j / w) * (j % 2 ? -0.6 : 1);
+    }
+    crackleCache.set(ctx, b);
+  }
+  return b;
+}
+
 export class Sampler {
   constructor(ctx, preset, output) {
     this.ctx = ctx;
     this.preset = preset;
-    this.output = output;
+    this.dest = output;
+    this.output = ctx.createGain(); // voices → (lo-fi tape chain) → track
+    this.wireOutput();
     this.voices = [];
     this.buffers = null;
     this.sustain = false;
@@ -52,7 +95,34 @@ export class Sampler {
 
   get ready() { return !!this.buffers; }
 
-  setPreset(pr) { this.preset = pr; }
+  setPreset(pr) {
+    const changed = JSON.stringify(pr.lofi || null) !== JSON.stringify(this.preset.lofi || null);
+    this.preset = pr;
+    if (changed) this.wireOutput();
+  }
+
+  /**
+   * Lo-fi output: bit-crushed, tape-saturated, band-limited like a sample pulled off an old cassette,
+   * with a gentle "pump" so held chords breathe.
+   */
+  wireOutput() {
+    try { this.output.disconnect(); } catch { /* ignore */ }
+    for (const n of this.chain || []) { try { n.disconnect(); if (n.stop) n.stop(); } catch { /* ignore */ } }
+    this.chain = [];
+    const lf = this.preset.lofi;
+    if (!lf) { this.output.connect(this.dest); return; }
+    const ctx = this.ctx;
+    const crush = ctx.createWaveShaper();
+    crush.curve = crushCurve(lf.bits || 10);
+    const sat = ctx.createWaveShaper();
+    sat.curve = tapeCurve(lf.drive || 0.4);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = lf.lowCut || 110; hp.Q.value = 0.6;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lf.highCut || 4200; lp.Q.value = 0.9;
+    const tone = ctx.createBiquadFilter(); tone.type = 'peaking'; tone.frequency.value = 900; tone.Q.value = 0.8; tone.gain.value = 3; // boxy mid bump
+    const out = ctx.createGain(); out.gain.value = lf.level || 1;
+    this.output.connect(crush).connect(sat).connect(hp).connect(tone).connect(lp).connect(out).connect(this.dest);
+    this.chain = [crush, sat, hp, tone, lp, out];
+  }
 
   get bendParam() { return bendParam(this); }
 
@@ -116,6 +186,32 @@ export class Sampler {
       s2.start(t);
       extra.push(s2);
       detunes.push({ param: s2.detune });
+    }
+    const lf = pr.lofi;
+    if (lf) {
+      // an old, slightly out-of-tune piano: every note lands a few cents off
+      const off = (Math.random() * 2 - 1) * (lf.drift || 0);
+      for (const d of detunes) d.param.value += off;
+      // tape flutter: a faster, shallow wobble on top of the slow wow
+      if (lf.flutter) {
+        const fl = ctx.createOscillator();
+        fl.frequency.value = lf.flutter.rate * (0.9 + Math.random() * 0.2);
+        const fg = ctx.createGain(); fg.gain.value = lf.flutter.depth;
+        fl.connect(fg);
+        for (const d of detunes) fg.connect(d.param);
+        fl.start(t);
+        extra.push(fl);
+      }
+      // vinyl crackle and tape hiss that rise and fall with the note
+      if (lf.crackle) {
+        const cr = ctx.createBufferSource();
+        cr.buffer = crackleBuf(ctx);
+        cr.loop = true;
+        const cg = ctx.createGain(); cg.gain.value = lf.crackle / Math.max(0.05, peak);
+        cr.connect(cg).connect(amp);
+        cr.start(t, Math.random() * 3);
+        extra.push(cr);
+      }
     }
     // lo-fi tape wow: slow pitch wobble
     if (pr.vibrato) {
