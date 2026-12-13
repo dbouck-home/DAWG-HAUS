@@ -159,6 +159,23 @@ const VOICES = {
     osc(ctx, 'triangle', p.freq * tune, t, 0.08).connect(filt(ctx, 'highpass', 600)).connect(envGain(ctx, t, v * 0.8, 0.0005, p.decay * s.decay)).connect(out);
     noise(ctx, t, 0.03).connect(filt(ctx, 'bandpass', 3000, 1.5)).connect(envGain(ctx, t, v * 0.4, 0.0005, 0.015)).connect(out);
   },
+  // Cross stick: the stick laid across the snare, its butt clicking on the rim. A woody "tock" from the
+  // stick and the drum shell plus the bright, short ring of the metal rim (partials measured from a real one).
+  xstick(ctx, out, t, v, p, s) {
+    const tune = Math.pow(2, s.tune / 12);
+    const dec = s.decay ?? 1;
+    // rim ring: a few inharmonic partials, higher ones die faster
+    const L = p.level || 4.5;
+    for (const [f, g, d] of [[2710, 0.55, 0.06], [2790, 0.3, 0.05], [4140, 0.45, 0.035], [6450, 0.25, 0.022]]) {
+      osc(ctx, 'sine', f * tune * (p.ring || 1), t, d * dec + 0.05).connect(envGain(ctx, t, v * g * L * 0.5, 0.0004, d * dec)).connect(out);
+    }
+    // stick + shell knock: an impulse of noise rung through two resonances (shell and stick)
+    const knock = (f, q, g, d) => noise(ctx, t, 0.01).connect(filt(ctx, 'bandpass', f * tune, q)).connect(envGain(ctx, t, v * g, 0.0005, d * dec)).connect(out);
+    knock(p.body || 440, 9, 9 * L, 0.07);
+    knock(950, 5, 6 * L, 0.04);
+    // the click of wood on metal
+    noise(ctx, t, 0.006).connect(filt(ctx, 'highpass', 3000, 0.7)).connect(envGain(ctx, t, v * 0.5 * L, 0.0002, 0.004)).connect(out);
+  },
   // Cowbell modelled on the classic analog design: two detuned square waves through a resonant band-pass,
   // a hard "clank" at the hit that drops fast, then a ringing metallic tail — plus a stick click on top.
   cowbell(ctx, out, t, v, p, s) {
@@ -318,7 +335,7 @@ export const KITS = [
     pads: [
       P(36, 'Kick', 'kick', { f0: 58, fStart: 120, pitchDecay: 0.04, decay: 0.3, click: 0.5 }),
       P(38, 'Snare', 'snare', { tones: [185, 330], toneDecay: 0.1, noiseDecay: 0.28, snappy: 0.9, noiseHp: 900, noiseLp: 8000, toneLevel: 0.6 }),
-      P(37, 'Side Stick', 'rim', { freq: 1100, decay: 0.05 }),
+      P(37, 'Cross Stick', 'xstick', { body: 420 }),
       P(42, 'Closed Hat', 'hat', { decay: 0.06, base: 34, freq: 8000, hp: 6000, noiseMix: 0.4 }, { choke: 'hat' }),
       P(44, 'Pedal Hat', 'hat', { decay: 0.04, base: 34, freq: 7000, hp: 5000, level: 0.5 }, { choke: 'hat' }),
       P(46, 'Open Hat', 'hat', { decay: 0.5, base: 34, freq: 8000, hp: 6000, noiseMix: 0.4 }, { chokeBy: 'hat' }),
@@ -337,7 +354,7 @@ export const KITS = [
     pads: [
       P(36, 'Kick', 'sample'),
       P(38, 'Snare', 'sample'),
-      P(37, 'Side Stick', 'sample'),
+      P(37, 'Cross Stick', 'sample', { level: 2.2 }),
       P(39, 'Clap', 'sample'),
       P(42, 'Closed Hat', 'sample', {}, { choke: 'hat' }),
       P(44, 'Pedal Hat', 'sample', {}, { choke: 'hat' }),
@@ -463,7 +480,7 @@ export class DrumKit {
       for (const voice of this.chokeVoices.get(pad.choke) || []) voice.stop(t);
       this.chokeVoices.set(pad.choke, []);
     }
-    const voice = pad.voice === 'sample' ? this.playSample(note, out, t, v, s) : VOICES[pad.voice](ctx, out, t, v, pad.params, s);
+    const voice = pad.voice === 'sample' ? this.playSample(note, out, t, v * (pad.params?.level || 1), s) : VOICES[pad.voice](ctx, out, t, v, pad.params, s);
     if (pad.chokeBy && voice) {
       const list = this.chokeVoices.get(pad.chokeBy) || [];
       list.push(voice);

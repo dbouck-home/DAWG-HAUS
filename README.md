@@ -58,6 +58,10 @@ Installed copies pick up the update the next time they're opened.
 - ➡ forward arrow next to ⬅ redoes what you undid
 - ↑ / ↓ bend on the Keyboard tab even right after using a drop-down (drop-downs now hand the keyboard back after you pick something)
 
+## New in 0.8.6
+
+- "Side Stick" is now "Cross Stick" and sounds like one: the Acoustic Kit uses a real recorded cross stick, and the Studio Kit a new synthesized one (woody stick/shell knock + rim ring)
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)
