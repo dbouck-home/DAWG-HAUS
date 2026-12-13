@@ -82,6 +82,10 @@ Installed copies pick up the update the next time they're opened.
   - Whoosh Effects: swoosh, long swoosh, riser, downlifter, reverse cymbal, wind gust, fly-by, whip, sub drop, impact boom, laser zap, airy whoosh
   - Rain Effects (keeps going while held): light drizzle, steady rain, heavy downpour, rain on a roof, rain on a window, distant thunder, thunder crack, dripping, puddle drops, storm with wind, rain on a tin roof, soft rain bed
 
+## New in 0.9.4
+
+- Chords tab: a second row with the key's seventh chords (e.g. in C: Cmaj7, Dm7, Em7, Fmaj7, G7, Am7, Bm7♭5) on Shift+1–7; "7ths on 1–7" swaps them so the number keys play 7ths; "All chords" adds Maj7 and Min7 rows
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

@@ -12,6 +12,7 @@ const QUAL = {
   dim: { iv: [0, 3, 6], suffix: '°' },
   maj7: { iv: [0, 4, 7, 11], suffix: 'maj7' },
   min7: { iv: [0, 3, 7, 10], suffix: 'm7' },
+  m7b5: { iv: [0, 3, 6, 10], suffix: 'm7♭5' },
 };
 const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
 const MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
@@ -29,6 +30,17 @@ export function diatonic(k) {
   const qs = k.mode === 'minor' ? MINOR_Q : MAJOR_Q;
   const rns = k.mode === 'minor' ? MINOR_RN : MAJOR_RN;
   return steps.map((s, i) => ({ root: (k.tonic + s) % 12, q: qs[i], rn: rns[i] }));
+}
+
+// the seventh chord built on each step of the key
+const MAJOR_7 = ['maj7', 'min7', 'min7', 'maj7', 'dom7', 'min7', 'm7b5'];
+const MINOR_7 = ['min7', 'm7b5', 'maj7', 'min7', 'min7', 'maj7', 'dom7'];
+const RN_7 = { maj7: 'maj7', min7: '7', dom7: '7', m7b5: 'ø7' };
+
+/** The 7 seventh chords of a key: [{ root, q, rn }] */
+export function diatonic7(k) {
+  const qs = k.mode === 'minor' ? MINOR_7 : MAJOR_7;
+  return diatonic(k).map((c, i) => ({ root: c.root, q: qs[i], rn: c.rn.replace('°', '') + RN_7[qs[i]] }));
 }
 
 export function chordName(root, q) { return NOTE_NAMES[root] + QUAL[q].suffix; }
@@ -115,8 +127,9 @@ export class ChordPad {
     e.preventDefault();
     if (down) {
       if (e.repeat || this.held.has(e.code)) return true;
-      const c = this.chordsList()[+m[1] - 1];
-      const q = e.shiftKey ? (c.q === 'maj' ? 'dom7' : c.q === 'min' ? 'min7' : c.q) : c.q;
+      const sevenths = e.shiftKey !== !!this.opts.sevenths; // Shift flips between triads and 7ths
+      const c = (sevenths ? diatonic7(songKey(this.store.project)) : this.chordsList())[+m[1] - 1];
+      const q = c.q;
       this.held.set(e.code, true);
       this.play(c.root, q);
     } else {
@@ -157,14 +170,15 @@ export class ChordPad {
       h('label', { class: 'field' }, h('span', {}, 'Play'), modeSel2),
       h('label', { class: 'field' }, h('span', {}, 'Range'), rangeSel),
       chk('bass', 'Bass note', 'Add the root an octave below'),
-      chk('showAll', 'All chords', 'Show every major, minor and 7th chord (the song’s key is highlighted)'),
+      chk('sevenths', '7ths on 1–7', 'Number keys play the seventh chords (maj7, m7, 7…); Shift+number plays the plain triads'),
+      chk('showAll', 'All chords', 'Show every major, minor, 7th, maj7 and min7 chord (the song’s key is highlighted)'),
       h('button', { class: 'pbtn', onclick: () => this.stop() }, '■ Stop'),
       h('span', { class: 'muted' }, 'Now:'), this.nowEl, this.msgEl);
 
     const btn = (root, q, label, sub, inKey, keyHint) => {
       const b = h('button', {
         class: `ochord ${inKey ? 'inkey' : ''}`, 'data-root': root, 'data-q': q,
-        title: `${chordName(root, q)}${keyHint ? ` — key ${keyHint}${q === 'maj' || q === 'min' ? ` (Shift+${keyHint} = 7th)` : ''}` : ''}`,
+        title: `${chordName(root, q)}${keyHint ? ` — key ${keyHint}` : ''}`,
       }, h('b', {}, label), sub ? h('small', {}, sub) : null, keyHint ? h('kbd', {}, keyHint) : null);
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.play(root, q); });
       const up = () => { if (o.mode !== 'latch' && this.current?.root === root && this.current?.q === q) this.stop(); };
@@ -175,13 +189,17 @@ export class ChordPad {
 
     const dia = diatonic(k);
     const inKey = new Set(dia.map((c) => `${c.root}:${c.q}`));
-    const keyRow = h('div', { class: 'ochord-row key' }, dia.map((c, i) => btn(c.root, c.q, chordName(c.root, c.q), c.rn, true, String(i + 1))));
+    const dia7 = diatonic7(k);
+    for (const c of dia7) inKey.add(`${c.root}:${c.q}`);
+    const sev = !!o.sevenths;
+    const keyRow = h('div', { class: 'ochord-row key' }, dia.map((c, i) => btn(c.root, c.q, chordName(c.root, c.q), c.rn, true, sev ? `⇧${i + 1}` : String(i + 1))));
+    const keyRow7 = h('div', { class: 'ochord-row key sev' }, dia7.map((c, i) => btn(c.root, c.q, chordName(c.root, c.q), c.rn, true, sev ? String(i + 1) : `⇧${i + 1}`)));
     const grid = h('div', { class: 'ochord-grid' });
     if (o.showAll) {
       // circle-of-fifths order with the key's tonic in the middle, like an omnichord's button rows
       const order = [];
       for (let i = -5; i <= 6; i++) order.push(((k.tonic + 7 * i) % 12 + 12) % 12);
-      for (const [q, label] of [['maj', 'Major'], ['min', 'Minor'], ['dom7', '7th']]) {
+      for (const [q, label] of [['maj', 'Major'], ['min', 'Minor'], ['dom7', '7th'], ['maj7', 'Maj7'], ['min7', 'Min7']]) {
         grid.append(h('div', { class: 'ochord-row' }, h('span', { class: 'ochord-label' }, label),
           order.map((r) => btn(r, q, chordName(r, q), null, inKey.has(`${r}:${q}`)))));
       }
@@ -209,7 +227,7 @@ export class ChordPad {
 
     this.root.append(head,
       h('div', { class: 'ochord-body' },
-        h('div', { class: 'ochord-left' }, h('div', { class: 'section-label' }, `Chords in ${keyName(k)} — keys 1–7, Shift for 7ths`), keyRow, grid),
+        h('div', { class: 'ochord-left' }, h('div', { class: 'section-label' }, `Chords in ${keyName(k)} — ${sev ? 'keys 1–7 play 7ths, Shift+1–7 the triads' : 'keys 1–7, Shift+1–7 for the 7th chords (maj7, m7, 7)'}`), keyRow, keyRow7, grid),
         h('div', { class: 'ochord-right' }, h('div', { class: 'section-label' }, 'Strum plate'), this.plate)));
     this.renderState();
   }

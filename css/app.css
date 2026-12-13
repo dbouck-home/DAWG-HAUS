@@ -489,3 +489,4 @@ button { cursor: pointer; }
 .fx-key { display: flex; gap: 6px; align-items: baseline; padding: 4px 6px; border-radius: 5px; border: 1px solid #2c3a48; background: #141c24; color: #cfd8e2; cursor: pointer; font-size: 11px; text-align: left; }
 .fx-key b { color: var(--accent, #7bafd4); min-width: 18px; }
 .fx-key:hover { border-color: var(--accent, #7bafd4); }
+.ochord-row.key.sev .ochord { min-height: 46px; }
