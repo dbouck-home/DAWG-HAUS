@@ -86,6 +86,10 @@ Installed copies pick up the update the next time they're opened.
 
 - Chords tab: a second row with the key's seventh chords (e.g. in C: Cmaj7, Dm7, Em7, Fmaj7, G7, Am7, Bm7♭5) on Shift+1–7; "7ths on 1–7" swaps them so the number keys play 7ths; "All chords" adds Maj7 and Min7 rows
 
+## New in 0.9.5
+
+- DJ Scratch Effects keyboard (Effects category): record scratch (stop!), baby scratch, forward scratch, chirp, transformer, scribble, tear, crab, long drag, record stop, rewind (spin-back), vinyl brake — all rendered from a virtual turntable
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

@@ -9,6 +9,10 @@ export const FX_KEYS = {
     'Swoosh', 'Long swoosh', 'Riser', 'Downlifter', 'Reverse cymbal', 'Wind gust',
     'Fly-by', 'Whip', 'Sub drop', 'Impact boom', 'Laser zap', 'Airy whoosh',
   ],
+  dj: [
+    'Record scratch (stop!)', 'Baby scratch', 'Forward scratch', 'Chirp', 'Transformer', 'Scribble',
+    'Tear', 'Crab', 'Long drag', 'Record stop', 'Rewind (spin-back)', 'Vinyl brake',
+  ],
   rain: [
     'Light drizzle', 'Steady rain', 'Heavy downpour', 'Rain on a roof', 'Rain on a window', 'Distant thunder',
     'Thunder crack', 'Dripping', 'Puddle drops', 'Storm with wind', 'Rain on a tin roof', 'Soft rain bed',
@@ -133,6 +137,128 @@ function thunder(ctx, close) {
   });
 }
 
+// ---------- turntable scratching ----------
+// A source sound is "played" by a hand-moved record: out(t) = source(position(t)). Moving backwards plays it
+// in reverse, speed changes the pitch, and the crossfader cuts it in and out — all rendered here.
+
+/** The classic "Ahh" vocal stab: a buzzy voice through three vowel formants. */
+function ahhSource(sr) {
+  const len = Math.round(1.4 * sr);
+  const d = new Float32Array(len);
+  let ph = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const f0 = 150 * (1 + 0.012 * Math.sin(2 * Math.PI * 5.5 * t)) * (1 - 0.06 * t);
+    ph += f0 / sr; ph -= Math.floor(ph);
+    d[i] = (2 * ph - 1) * Math.min(1, t / 0.02) * Math.exp(-t / 1.1);
+  }
+  const out = new Float32Array(len);
+  for (const [f, bw, g] of [[750, 90, 1], [1200, 110, 0.6], [2600, 160, 0.25]]) {
+    const r = Math.exp((-Math.PI * bw) / sr), c = 2 * r * Math.cos((2 * Math.PI * f) / sr);
+    let y1 = 0, y2 = 0;
+    for (let i = 0; i < len; i++) { const y = d[i] + c * y1 - r * r * y2; y2 = y1; y1 = y; out[i] += y * g * (1 - r); }
+  }
+  let pk = 0; for (const v of out) pk = Math.max(pk, Math.abs(v));
+  for (let i = 0; i < len; i++) out[i] /= pk || 1;
+  return out;
+}
+
+/** A little 2-bar groove (kick, snare, bass and a chord stab) for record stops and spin-backs. */
+function grooveSource(sr) {
+  const bpm = 96, beat = 60 / bpm, len = Math.round(8 * beat * sr);
+  const d = new Float32Array(len);
+  for (let b = 0; b < 8; b++) {
+    const at = Math.round(b * beat * sr);
+    // kick on 1 and 3, snare on 2 and 4
+    for (let j = 0; j < sr * 0.35 && at + j < len; j++) {
+      const t = j / sr;
+      if (b % 2 === 0) d[at + j] += Math.sin(2 * Math.PI * (50 + 90 * Math.exp(-t / 0.04)) * t) * Math.exp(-t / 0.18) * 0.9;
+      else d[at + j] += (Math.random() * 2 - 1) * Math.exp(-t / 0.09) * 0.45 + Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t / 0.05) * 0.3;
+    }
+    // bass + chord stab on the off-beat
+    const off = at + Math.round(beat * 0.5 * sr);
+    const root = [55, 55, 65.4, 73.4][Math.floor(b / 2)];
+    for (let j = 0; j < sr * beat * 0.45 && off + j < len; j++) {
+      const t = j / sr, e = Math.exp(-t / 0.25);
+      d[off + j] += Math.sin(2 * Math.PI * root * t) * e * 0.5;
+      for (const m of [4, 5, 6]) d[off + j] += Math.sin(2 * Math.PI * root * m * t) * e * 0.1;
+    }
+  }
+  return d;
+}
+
+/** Render a scratch: pos(t) in seconds of source, fader(t) 0..1, over `secs`. */
+function renderScratch(src, sr, secs, pos, fader = () => 1, noise = 0.02) {
+  const len = Math.round(secs * sr);
+  const L = new Float32Array(len);
+  let prev = pos(0);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const p = pos(t) * sr;
+    const speed = Math.abs(p - prev); // samples of record per sample of time
+    prev = p;
+    const k = Math.floor(p), f = p - k;
+    const a = src[Math.max(0, Math.min(src.length - 1, k))] || 0, b = src[Math.max(0, Math.min(src.length - 1, k + 1))] || 0;
+    let v = a + (b - a) * f;
+    // a nearly-still record is quiet and dull; fast moves are loud and bright
+    const motion = Math.min(1, speed * 1.4);
+    lp += (v - lp) * (0.08 + 0.9 * motion);
+    v = lp * Math.min(1, 0.15 + motion);
+    v += (Math.random() * 2 - 1) * noise * (0.3 + motion); // needle noise
+    L[i] = v * fader(t);
+  }
+  // tiny fades so cuts don't click
+  for (let i = 0; i < 64 && i < len; i++) { L[i] *= i / 64; L[len - 1 - i] *= i / 64; }
+  return L;
+}
+
+function djBuf(ctx, v) {
+  return makeBuf(ctx, `dj${v}`, 3, (L, R, sr, len) => {
+    const c = cache(ctx);
+    if (!c.has('ahh')) c.set('ahh', ahhSource(sr));
+    if (!c.has('groove')) c.set('groove', grooveSource(sr));
+    const ahh = c.get('ahh'), groove = c.get('groove');
+    const cos = (t, f) => (1 - Math.cos(2 * Math.PI * f * t)) / 2;
+    const fwd = (t, f) => Math.sin(2 * Math.PI * f * t) >= 0; // moving forward in a back-and-forth
+    let out, secs;
+    switch (v) {
+      case 0: { // the "record scratch" freeze-frame: music, then a sharp back-and-forth drag, then silence
+        secs = 1.3;
+        out = renderScratch(groove, sr, secs, (t) => (t < 0.45 ? t : t < 0.62 ? 0.45 - (t - 0.45) * 2.2 : t < 0.78 ? 0.076 + (t - 0.62) * 3.2 : 0.588),
+          (t) => (t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / 0.03)), 0.04);
+        break;
+      }
+      case 1: secs = 1; out = renderScratch(ahh, sr, secs, (t) => 0.05 + 0.32 * cos(t, 2.5)); break; // baby
+      case 2: secs = 1; out = renderScratch(ahh, sr, secs, (t) => 0.05 + 0.32 * cos(t, 2.5), (t) => (fwd(t, 2.5) ? 1 : 0)); break; // forward
+      case 3: secs = 1; out = renderScratch(ahh, sr, secs, (t) => 0.05 + 0.3 * cos(t, 3), (t) => { const ph = (t * 3) % 1; return ph < 0.25 ? 1 : 0; }); break; // chirp
+      case 4: secs = 1.2; out = renderScratch(ahh, sr, secs, (t) => 0.05 + 0.5 * cos(t, 0.85), (t) => (Math.floor(t * 14) % 2 ? 0 : 1)); break; // transformer
+      case 5: secs = 0.9; out = renderScratch(ahh, sr, secs, (t) => 0.12 + 0.03 * Math.sin(2 * Math.PI * 22 * t) + 0.15 * t); break; // scribble
+      case 6: secs = 1; out = renderScratch(ahh, sr, secs, (t) => { const ph = (t * 2) % 1; return 0.05 + (ph < 0.2 ? ph * 1 : ph < 0.32 ? 0.2 : ph < 0.5 ? 0.2 + (ph - 0.32) * 1.1 : 0.4 - (ph - 0.5) * 0.7); }); break; // tear
+      case 7: secs = 1; out = renderScratch(ahh, sr, secs, (t) => 0.05 + 0.35 * cos(t, 1.5), (t) => (fwd(t, 1.5) ? (Math.floor(t * 24) % 2 ? 0 : 1) : 0)); break; // crab
+      case 8: secs = 1.6; out = renderScratch(ahh, sr, secs, (t) => (t < 1.1 ? 0.04 + t * 0.55 : 0.645 - (t - 1.1) * 1.2)); break; // long drag
+      case 9: { // record stop: the turntable winds down
+        secs = 2.6; const T = 1.4, s0 = 0.9;
+        out = renderScratch(groove, sr, secs, (t) => (t < s0 ? t : t < s0 + T ? s0 + (t - s0) - ((t - s0) ** 2) / (2 * T) : s0 + T / 2), (t) => (t < s0 + T + 0.05 ? 1 : 0), 0.015);
+        break;
+      }
+      case 10: { // spin-back: music, then the record is spun backwards fast
+        secs = 1.8; const s0 = 0.9;
+        out = renderScratch(groove, sr, secs, (t) => (t < s0 ? t + 0.6 : Math.max(0, s0 + 0.6 - (t - s0) * 1.8 - (t - s0) ** 2 * 2)), (t) => Math.max(0, 1 - Math.max(0, t - s0 - 0.6) / 0.25), 0.03);
+        break;
+      }
+      default: { // vinyl brake: a quick stop
+        secs = 1.5; const T = 0.45, s0 = 0.8;
+        out = renderScratch(groove, sr, secs, (t) => (t < s0 ? t : t < s0 + T ? s0 + (t - s0) - ((t - s0) ** 2) / (2 * T) : s0 + T / 2), (t) => (t < s0 + T + 0.03 ? 1 : 0), 0.015);
+      }
+    }
+    let pk = 0; for (const x of out) pk = Math.max(pk, Math.abs(x));
+    const n = Math.min(len, out.length);
+    for (let i = 0; i < n; i++) { const x = (out[i] / (pk || 1)) * 0.85; L[i] = x; R[i] = x; }
+    void secs;
+  });
+}
+
 export class FxSynth {
   constructor(ctx, preset, output) {
     this.ctx = ctx;
@@ -167,7 +293,7 @@ export class FxSynth {
     amp.connect(bright).connect(out).connect(this.output);
     const stops = [];
     const voice = { pitch, start: t, amp, out, stops, releasedAt: null, held: pr.fx === 'rain' };
-    const build = pr.fx === 'rain' ? this.rain : this.whoosh;
+    const build = pr.fx === 'rain' ? this.rain : pr.fx === 'dj' ? this.dj : this.whoosh;
     const len = build.call(this, v, t, speed, amp, stops, vel, voice);
     voice.end = len ? t + len : null;
     if (len) {
@@ -226,6 +352,18 @@ export class FxSynth {
       default: { bp.Q.value = 6; sweep([[0, 600], [1.2, 2400], [2.4, 700]]); env([[1.2, 1.4], [2.4, 0]]); const bp2 = ctx.createBiquadFilter(); bp2.type = 'bandpass'; bp2.Q.value = 8; bp2.frequency.value = 1500 * Math.sqrt(speed); nz.connect(bp2).connect(amp); len = 2.5; break; }
     }
     return len / speed + 0.05;
+  }
+
+  // ---------- DJ scratches (one-shots) ----------
+  dj(v, t, speed, amp, stops) {
+    const buf = djBuf(this.ctx, v);
+    // higher octaves = faster hands, lower = slower (pitch follows, like a real record)
+    const rate = Math.min(2, Math.max(0.5, speed));
+    const s = this.src(buf, t, { rate });
+    s.connect(amp);
+    stops.push(s);
+    amp.gain.setValueAtTime(1, t);
+    return buf.duration / rate;
   }
 
   // ---------- rain (held textures) ----------
