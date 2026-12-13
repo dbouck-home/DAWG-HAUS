@@ -354,7 +354,7 @@ export const KITS = [
     pads: [
       P(36, 'Kick', 'sample'),
       P(38, 'Snare', 'sample'),
-      P(37, 'Cross Stick', 'sample', { level: 2.2 }),
+      P(37, 'Cross Stick', 'sample', { level: 2.2, layer: { note: 38, level: 0.3, decay: 0.6 } }),
       P(39, 'Clap', 'sample'),
       P(42, 'Closed Hat', 'sample', {}, { choke: 'hat' }),
       P(44, 'Pedal Hat', 'sample', {}, { choke: 'hat' }),
@@ -480,6 +480,9 @@ export class DrumKit {
       for (const voice of this.chokeVoices.get(pad.choke) || []) voice.stop(t);
       this.chokeVoices.set(pad.choke, []);
     }
+    // a pad can layer another pad's sound under it (e.g. Cross Stick = rim click + a quiet snare)
+    const lay = pad.params?.layer;
+    if (lay && pad.voice === 'sample') this.playSample(lay.note, out, t + (lay.delay || 0), v * lay.level, { ...s, decay: (s.decay ?? 1) * (lay.decay ?? 1) });
     const voice = pad.voice === 'sample' ? this.playSample(note, out, t, v * (pad.params?.level || 1), s) : VOICES[pad.voice](ctx, out, t, v, pad.params, s);
     if (pad.chokeBy && voice) {
       const list = this.chokeVoices.get(pad.chokeBy) || [];

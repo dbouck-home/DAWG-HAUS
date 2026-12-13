@@ -60,7 +60,7 @@ Installed copies pick up the update the next time they're opened.
 
 ## New in 0.8.6
 
-- "Side Stick" is now "Cross Stick" and sounds like one: the Acoustic Kit uses a real recorded cross stick, and the Studio Kit a new synthesized one (woody stick/shell knock + rim ring)
+- "Side Stick" is now "Cross Stick" and sounds like one: the Acoustic Kit layers a real rim click over a quiet snare, and the Studio Kit a new synthesized one (woody stick/shell knock + rim ring)
 
 ## Earlier updates
 
