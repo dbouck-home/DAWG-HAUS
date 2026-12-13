@@ -1194,7 +1194,18 @@ async function boot() {
 
 function setupPWA() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker failed', e));
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // look for a new version whenever the app comes back into view
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch((e) => console.warn('Service worker failed', e));
+    // a new version took over: reload once so every file is the new one
+    let reloaded = false;
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      window.dawgHaus?.store?.saveNow?.().finally(() => location.reload());
+    });
   }
   let deferred = null;
   $('btn-about').onclick = aboutDialog;
@@ -1224,10 +1235,11 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
+const APP_VERSION = '0.8.8'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }
-  openModal({ title: 'About DAWG HAUS', width: '640px',
+  openModal({ title: `About DAWG HAUS · version ${APP_VERSION}`, width: '640px',
     body: h('pre', { class: 'credits' }, credits),
     buttons: [{ label: 'Close', kind: 'primary' }] });
 }

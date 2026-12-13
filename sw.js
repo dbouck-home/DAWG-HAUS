@@ -1,6 +1,6 @@
 // DAWG HAUS service worker: caches the app so it opens offline.
 // Bump VERSION whenever files change so users get the update.
-const VERSION = 'dawghaus-v0.8.7';
+const VERSION = 'dawghaus-v0.8.8';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/timing.js', 'js/store.js', 'js/storage.js', 'js/project.js', 'js/midi.js',
@@ -10,7 +10,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -23,7 +23,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // app files always check the server (GitHub Pages otherwise lets the browser reuse them for 10 minutes);
+    // instrument samples never change, so they can come from the browser's cache
+    fetch(e.request, { cache: new URL(e.request.url).pathname.includes('/samples/') && !e.request.url.endsWith('index.json') ? 'default' : 'no-cache' })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
         return res;
