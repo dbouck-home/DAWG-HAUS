@@ -27,13 +27,10 @@ const $ = (id) => document.getElementById(id);
 
 async function boot() {
   let project = null;
-  const last = lastProjectId();
-  if (last) {
-    try { const p = await loadProject(last); if (p) project = migrateProject(p); } catch (e) { console.warn(e); }
-  }
-  if (!project) project = demoProject();
-
+  // start on an empty, unsaved song and show the Songs list, so you pick what to open
+  project = newProject();
   const store = new Store(project);
+  store.unsavedBlank = true;
   const engine = new Engine(() => store.project);
   Object.assign(store.ui, { dockOpen: false, dockTab: 'pianoroll', dockHeight: 340 });
   const timeline = new Timeline({ store, engine, onEditMeter: (bar) => meterDialog(bar), onOpenClip: (id) => openClip(id) });
@@ -1190,6 +1187,8 @@ async function boot() {
   store.saveNow();
   requestAnimationFrame(frame);
   setupPWA();
+  // open on the Songs list instead of a song
+  $('btn-projects').onclick();
 }
 
 function setupPWA() {
@@ -1235,7 +1234,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '0.8.8'; // keep in step with VERSION in sw.js
+const APP_VERSION = '0.8.9'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

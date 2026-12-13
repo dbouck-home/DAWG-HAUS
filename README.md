@@ -62,6 +62,11 @@ Installed copies pick up the update the next time they're opened.
 
 - "Side Stick" is now "Cross Stick" and sounds like one: the Acoustic Kit layers a real rim click over a quiet snare, and the Studio Kit a new synthesized one (woody stick/shell knock + rim ring)
 
+## New in 0.8.9
+
+- The app opens on the Songs list instead of loading a song (the demo is still one click away there); the empty start-up song isn't saved unless you use it
+- Updates bypass the browser cache and reload the app automatically; the version is shown in ⓘ About
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

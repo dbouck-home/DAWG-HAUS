@@ -46,6 +46,7 @@ export class Store {
     this.lastMerge = opts.merge ? { key: opts.merge, time: now } : null;
     fn(this.project);
     applyAutoLabels(this.project);
+    this.unsavedBlank = false;
     this.scheduleSave();
     this.emit(opts.silent ? 'silent' : 'project');
   }
@@ -58,6 +59,7 @@ export class Store {
     this.redoStack = [];
     this.ui.selectedTrackId = project.tracks[0]?.id || null;
     this.ui.selectedClipId = null;
+    this.unsavedBlank = false;
     this.emit('load');
     this.saveNow();
   }
@@ -128,6 +130,7 @@ export class Store {
   }
 
   async saveNow() {
+    if (this.unsavedBlank) return; // the empty start-up song isn't saved until you change something
     clearTimeout(this.saveTimer);
     try {
       this.saveStatus = 'saving';
