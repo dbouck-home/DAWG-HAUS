@@ -443,22 +443,25 @@ export const PRESETS = [
   // thump and a bright "snap", every note cut short, then run through 8-bit vintage-sampler grit
   {
     id: 'brass-hit', name: '80s Brass & String Hit', category: 'Brass', kind: 'layer',
-    hit: 0.24, cutoff: 9000, bits: 8, gain: 0.85,
+    hit: 0.15, cutoff: 9500, bits: 8, gain: 0.85,
     layers: [
-      { preset: 'string-section', gain: 0.9, opts: { attack: 0.002, release: 0.09 } },
-      { preset: 'string-section', transpose: 12, gain: 0.45, opts: { attack: 0.002, release: 0.08 } },
-      { preset: 'trumpet', gain: 0.75, opts: { attack: 0.002, release: 0.08 } },
-      { preset: 'trombone', transpose: -12, gain: 0.7, opts: { attack: 0.002, release: 0.09 } },
-      { preset: 'french-horn', gain: 0.45, opts: { attack: 0.002, release: 0.1 } },
+      // strings lead the sound; starting into the samples skips the soft bow onset for a marcato bite
+      { preset: 'string-section', gain: 1.35, opts: { attack: 0.001, release: 0.05, startOffset: 0.06 } },
+      { preset: 'string-section', transpose: 12, gain: 0.8, opts: { attack: 0.001, release: 0.05, startOffset: 0.05 } },
+      { preset: 'cello', transpose: -12, gain: 0.7, opts: { attack: 0.001, release: 0.06, startOffset: 0.06 } },
+      { preset: 'pizzicato', gain: 0.9, opts: { attack: 0.001, release: 0.05 } }, // the hard "pluck" edge of each stab
+      { preset: 'trumpet', gain: 0.45, opts: { attack: 0.001, release: 0.05, startOffset: 0.03 } },
+      { preset: 'trombone', transpose: -12, gain: 0.4, opts: { attack: 0.001, release: 0.05, startOffset: 0.03 } },
+      { preset: 'french-horn', gain: 0.25, opts: { attack: 0.001, release: 0.06, startOffset: 0.04 } },
       { // the bright "snap" on the front of the hit
         synth: Y('hit-snap', 'snap', 'Brass', {
           osc: [{ type: 'sawtooth', detune: -8, gain: 0.4 }, { type: 'sawtooth', detune: 8, gain: 0.4 }, { type: 'sawtooth', octave: 1, gain: 0.25 }, { type: 'noise', gain: 0.25, decay: 0.03 }],
           filter: { cutoff: 900, q: 1.5, envAmount: 7000 },
-          filterEnv: { attack: 0.001, decay: 0.09, sustain: 0.1, release: 0.06 },
-          amp: { attack: 0.001, decay: 0.12, sustain: 0.3, release: 0.06 },
+          filterEnv: { attack: 0.001, decay: 0.05, sustain: 0.05, release: 0.04 },
+          amp: { attack: 0.001, decay: 0.07, sustain: 0.15, release: 0.04 },
           gain: 0.35,
         }),
-        gain: 0.8,
+        gain: 0.9,
       },
       { // timpani / low boom under it
         synth: Y('hit-boom', 'boom', 'Brass', {
@@ -467,7 +470,7 @@ export const PRESETS = [
           pitchEnv: { semis: 5, time: 0.06 },
           gain: 0.6,
         }),
-        transpose: -24, gain: 0.7, lenScale: 1.6,
+        transpose: -24, gain: 0.6, lenScale: 1.6,
       },
     ],
   },

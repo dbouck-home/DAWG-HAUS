@@ -170,7 +170,7 @@ export class Sampler {
     amp.gain.setValueAtTime(0, t);
     amp.gain.linearRampToValueAtTime(peak, t + Math.max(0.002, pr.attack));
     src.connect(filter).connect(amp).connect(this.output);
-    src.start(t);
+    src.start(t, pr.startOffset || 0);
     const extra = [];
     const detunes = [{ param: src.detune }];
     // honky-tonk: a second copy of the note, slightly out of tune with the first
@@ -183,7 +183,7 @@ export class Sampler {
       const g2 = ctx.createGain();
       g2.gain.value = 0.8;
       s2.connect(g2).connect(filter);
-      s2.start(t);
+      s2.start(t, pr.startOffset || 0);
       extra.push(s2);
       detunes.push({ param: s2.detune });
     }
