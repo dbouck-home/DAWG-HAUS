@@ -3,6 +3,7 @@
 
 export const CATEGORY_COLORS = {
   Piano: '#4f8cff',
+  'Electric Piano': '#6f7dff',
   Keys: '#5aa0ff',
   Synth: '#b36bff',
   Pad: '#3fc1c9',
@@ -13,6 +14,9 @@ export const CATEGORY_COLORS = {
   Strings: '#ff8a4c',
   'Guitar & Plucked': '#3ddc97',
   Mallets: '#ff7ad9',
+  'Hip-Hop & Trap': '#ff3b5c',
+  'EDM & Pop': '#c86bff',
+  Retro: '#ffd23f',
   Audio: '#e8e8e8',
   Drums: '#ff4fa3',
   Sampler: '#5ee0c0',
@@ -22,6 +26,16 @@ const S = (id, name, category, sample, opts = {}) => ({
   id, name, category, kind: 'sample', sample,
   transpose: 0, attack: 0.003, release: 0.4, cutoff: 18000, q: 0.7, gain: 0.9,
   ...opts,
+});
+
+/** Synth preset with sensible defaults (see Synth for what each field does). */
+const Y = (id, name, category, o) => ({
+  id, name, category, kind: 'synth', mono: false,
+  filter: { type: 'lowpass', cutoff: 18000, q: 0.7, envAmount: 0, ...(o.filter || {}) },
+  amp: { attack: 0.005, decay: 0.5, sustain: 0.8, release: 0.3, ...(o.amp || {}) },
+  filterEnv: { attack: 0.005, decay: 0.3, sustain: 0.5, release: 0.3, ...(o.filterEnv || {}) },
+  gain: 0.3,
+  ...Object.fromEntries(Object.entries(o).filter(([k]) => !['filter', 'amp', 'filterEnv'].includes(k))),
 });
 
 export const PRESETS = [
@@ -56,6 +70,252 @@ export const PRESETS = [
   S('xylophone', 'Xylophone', 'Mallets', 'xylophone', { release: 0.6 }),
   S('marimba', 'Marimba', 'Mallets', 'marimba', { release: 0.6 }),
   S('vibraphone', 'Vibraphone', 'Mallets', 'vibraphone', { release: 1.2 }),
+
+  // ---- pianos ----
+  // electric pianos are FM synthesis: a sine "tine" whose tone is shaped by a decaying modulator
+  Y('rhodes', 'Electric Piano (Rhodes)', 'Electric Piano', {
+    osc: [
+      { type: 'sine', gain: 0.62, fm: { ratio: 1, index: 1.3, decay: 1.4, sustain: 0.12, velIndex: 1.6 } },
+      { type: 'sine', gain: 0.22, detune: 4, velGain: 1.8, decay: 0.35, fm: { ratio: 14, index: 0.9, decay: 0.12 } }, // tine "ding"
+      { type: 'sine', octave: -1, gain: 0.08 },
+    ],
+    filter: { cutoff: 4200, keyTrack: 0.5 },
+    amp: { attack: 0.002, decay: 3.2, sustain: 0, release: 0.45 },
+    tremolo: { rate: 4.6, depth: 0.28 },
+    gain: 0.42,
+  }),
+  Y('wurli', 'Electric Piano (Wurli)', 'Electric Piano', {
+    osc: [
+      { type: 'sine', gain: 0.55, fm: { ratio: 1, index: 2.2, decay: 0.9, sustain: 0.35, velIndex: 1.4 } },
+      { type: 'triangle', gain: 0.18, velGain: 2, decay: 0.25, fm: { ratio: 3, index: 0.6, decay: 0.2 } },
+    ],
+    filter: { cutoff: 3600, keyTrack: 0.4 },
+    amp: { attack: 0.002, decay: 2.2, sustain: 0, release: 0.3 },
+    tremolo: { rate: 5.6, depth: 0.32 },
+    drive: 0.45,
+    gain: 0.4,
+  }),
+  Y('dx-ep', '80s FM Bell Piano', 'Electric Piano', {
+    osc: [
+      { type: 'sine', gain: 0.5, fm: { ratio: 1, index: 0.9, decay: 1.6, sustain: 0.2, velIndex: 1.2 } },
+      { type: 'sine', gain: 0.5, detune: 7, fm: { ratio: 1, index: 0.8, decay: 1.8, sustain: 0.2 } },
+      { type: 'sine', gain: 0.32, velGain: 2.2, decay: 0.6, fm: { ratio: 14, index: 2.6, decay: 0.25, sustain: 0.05 } }, // the glassy bell
+    ],
+    filter: { cutoff: 12000 },
+    amp: { attack: 0.002, decay: 4, sustain: 0, release: 0.6 },
+    vibrato: { rate: 0.35, depth: 4 }, // a slow drift like the chorus on 80s records
+    gain: 0.36,
+  }),
+  S('honky-tonk', 'Honky-Tonk Piano', 'Piano', 'grand-piano', { release: 0.45, unison: 22, cutoff: 6500 }),
+  S('upright-dark', 'Dark Upright Piano', 'Piano', 'grand-piano', { release: 0.3, cutoff: 2400, q: 0.9, velSens: 0.9 }),
+  S('lofi-piano', 'Lo-Fi Piano', 'Piano', 'grand-piano', { release: 0.5, cutoff: 1500, q: 1.1, velSens: 0.5, vibrato: { rate: 0.55, depth: 14 }, gain: 1.05 }),
+  Y('toy-piano', 'Toy Piano', 'Piano', {
+    osc: [
+      { type: 'sine', gain: 0.5, fm: { ratio: 3.98, index: 1.1, decay: 0.25, sustain: 0.1 } },
+      { type: 'sine', ratio: 2.76, gain: 0.18, decay: 0.15 }, // metal-rod overtone
+    ],
+    filter: { cutoff: 9000 },
+    amp: { attack: 0.001, decay: 0.9, sustain: 0, release: 0.25 },
+    pitchEnv: { semis: 0.3, time: 0.02 },
+    gain: 0.6,
+  }),
+
+  // ---- classic analog ----
+  Y('moog-bass', 'Fat Analog Bass', 'Bass', {
+    mono: true, glide: 0.04,
+    osc: [
+      { type: 'sawtooth', gain: 0.45 },
+      { type: 'sawtooth', detune: 8, gain: 0.35 },
+      { type: 'square', octave: -1, gain: 0.35 },
+    ],
+    filter: { cutoff: 260, q: 3.5, envAmount: 2200, keyTrack: 0.3 },
+    filterEnv: { attack: 0.003, decay: 0.32, sustain: 0.18, release: 0.15 },
+    amp: { attack: 0.003, decay: 0.4, sustain: 0.85, release: 0.1 },
+    drive: 0.3,
+    gain: 0.36,
+  }),
+  Y('moog-lead', 'Analog Lead', 'Lead', {
+    mono: true, glide: 0.07,
+    osc: [
+      { type: 'sawtooth', detune: -5, gain: 0.4 },
+      { type: 'sawtooth', detune: 5, gain: 0.4 },
+      { type: 'square', octave: -1, gain: 0.18 },
+    ],
+    filter: { cutoff: 1400, q: 4, envAmount: 3000, keyTrack: 0.4 },
+    filterEnv: { attack: 0.01, decay: 0.4, sustain: 0.45, release: 0.2 },
+    amp: { attack: 0.006, decay: 0.3, sustain: 0.9, release: 0.18 },
+    vibrato: { rate: 5.5, depth: 14, delay: 0.35 },
+    drive: 0.15,
+    gain: 0.3,
+  }),
+  Y('juno-pad', 'Chorus Pad (Juno-style)', 'Pad', {
+    osc: [
+      { type: 'sawtooth', detune: -9, gain: 0.25 },
+      { type: 'pulse25', detune: 9, gain: 0.25 },
+      { type: 'sawtooth', detune: 3, octave: -1, gain: 0.12 },
+    ],
+    filter: { cutoff: 1700, q: 1.2, envAmount: 900, keyTrack: 0.3 },
+    filterEnv: { attack: 0.6, decay: 1.2, sustain: 0.6, release: 1.2 },
+    amp: { attack: 0.45, decay: 1, sustain: 0.9, release: 1.5 },
+    vibrato: { rate: 0.5, depth: 9 }, // chorus-like movement
+    gain: 1.17,
+  }),
+  Y('prophet-brass', 'Poly Brass (Prophet-style)', 'Brass', {
+    osc: [
+      { type: 'sawtooth', detune: -7, gain: 0.4 },
+      { type: 'sawtooth', detune: 7, gain: 0.4 },
+    ],
+    filter: { cutoff: 650, q: 1.5, envAmount: 3800, keyTrack: 0.4 },
+    filterEnv: { attack: 0.07, decay: 0.7, sustain: 0.5, release: 0.25 },
+    amp: { attack: 0.03, decay: 0.5, sustain: 0.85, release: 0.25 },
+    vibrato: { rate: 5, depth: 6, delay: 0.5 },
+    gain: 0.68,
+  }),
+
+  // ---- hip-hop & trap ----
+  Y('808-bass', '808 Bass (glide)', 'Hip-Hop & Trap', {
+    mono: true, glide: 0.12,
+    osc: [
+      { type: 'sine', gain: 0.8 },
+      { type: 'triangle', gain: 0.12 },
+    ],
+    filter: { cutoff: 1800 },
+    amp: { attack: 0.002, decay: 2.2, sustain: 0.55, release: 0.35 },
+    pitchEnv: { semis: 4, time: 0.045 }, // the punchy pitch drop at the start
+    drive: 0.35,
+    gain: 0.5,
+  }),
+  Y('reese', 'Reese Bass', 'Hip-Hop & Trap', {
+    mono: true, glide: 0.05,
+    osc: [
+      { type: 'sawtooth', detune: -16, gain: 0.4 },
+      { type: 'sawtooth', detune: 16, gain: 0.4 },
+      { type: 'sine', octave: -1, gain: 0.35 },
+    ],
+    filter: { cutoff: 900, q: 1.6, envAmount: 300 },
+    amp: { attack: 0.01, decay: 0.5, sustain: 0.9, release: 0.2 },
+    drive: 0.25,
+    gain: 0.32,
+  }),
+  Y('bell-lead', 'Plucky Bell Lead', 'Hip-Hop & Trap', {
+    osc: [
+      { type: 'sine', gain: 0.55, fm: { ratio: 4, index: 2.2, decay: 0.35, sustain: 0.1 } },
+      { type: 'sine', octave: 1, gain: 0.15, decay: 0.3 },
+    ],
+    filter: { cutoff: 9000 },
+    amp: { attack: 0.002, decay: 1.1, sustain: 0.04, release: 0.4 },
+    gain: 0.53,
+  }),
+
+  // ---- EDM & pop ----
+  Y('big-supersaw', 'Big Supersaw', 'EDM & Pop', {
+    osc: [
+      { type: 'sawtooth', detune: -28, gain: 0.16 }, { type: 'sawtooth', detune: -16, gain: 0.16 },
+      { type: 'sawtooth', detune: -6, gain: 0.18 }, { type: 'sawtooth', detune: 0, gain: 0.18 },
+      { type: 'sawtooth', detune: 6, gain: 0.18 }, { type: 'sawtooth', detune: 16, gain: 0.16 },
+      { type: 'sawtooth', detune: 28, gain: 0.16 }, { type: 'sawtooth', octave: 1, gain: 0.08 },
+    ],
+    filter: { cutoff: 6500, q: 0.8, keyTrack: 0.2 },
+    amp: { attack: 0.01, decay: 0.5, sustain: 0.9, release: 0.35 },
+    gain: 0.4,
+  }),
+  Y('edm-pluck', 'EDM Pluck', 'EDM & Pop', {
+    osc: [
+      { type: 'sawtooth', detune: -10, gain: 0.35 },
+      { type: 'sawtooth', detune: 10, gain: 0.35 },
+      { type: 'square', octave: 1, gain: 0.1 },
+    ],
+    filter: { cutoff: 350, q: 2, envAmount: 6000, keyTrack: 0.5 },
+    filterEnv: { attack: 0.001, decay: 0.16, sustain: 0, release: 0.15 },
+    amp: { attack: 0.001, decay: 0.38, sustain: 0, release: 0.22 },
+    gain: 0.34,
+  }),
+  Y('wobble-bass', 'Wobble Bass', 'EDM & Pop', {
+    mono: true, glide: 0.03,
+    osc: [
+      { type: 'sawtooth', gain: 0.45 },
+      { type: 'square', detune: 6, gain: 0.3 },
+      { type: 'sine', octave: -1, gain: 0.4 },
+    ],
+    filter: { cutoff: 380, q: 9 },
+    filterLfo: { rate: 4, depth: 1800, shape: 'sine' },
+    amp: { attack: 0.005, decay: 0.4, sustain: 0.95, release: 0.12 },
+    drive: 0.55,
+    gain: 0.3,
+  }),
+  Y('arp-synth', 'Arp Synth', 'EDM & Pop', {
+    osc: [
+      { type: 'pulse25', gain: 0.4 },
+      { type: 'sawtooth', detune: 7, gain: 0.25 },
+    ],
+    filter: { cutoff: 1800, q: 3, envAmount: 3000, keyTrack: 0.4 },
+    filterEnv: { attack: 0.002, decay: 0.2, sustain: 0.2, release: 0.1 },
+    amp: { attack: 0.002, decay: 0.25, sustain: 0.25, release: 0.12 },
+    gain: 1.05,
+  }),
+
+  // ---- retro / video game ----
+  Y('chip-square', 'Chiptune Square', 'Retro', {
+    osc: [{ type: 'square', gain: 0.4 }],
+    amp: { attack: 0.001, decay: 0.12, sustain: 0.75, release: 0.03 },
+    vibrato: { rate: 6, depth: 18, delay: 0.3 },
+    gain: 0.88,
+  }),
+  Y('chip-pulse', 'Chiptune Pulse', 'Retro', {
+    osc: [{ type: 'pulse12', gain: 0.5 }],
+    amp: { attack: 0.001, decay: 0.15, sustain: 0.7, release: 0.03 },
+    vibrato: { rate: 6, depth: 16, delay: 0.3 },
+    gain: 1.22,
+  }),
+  Y('chip-bass', 'Chiptune Triangle Bass', 'Retro', {
+    mono: true,
+    osc: [{ type: 'triangle', gain: 0.8 }],
+    amp: { attack: 0.001, decay: 0.1, sustain: 1, release: 0.02 },
+    gain: 1.12,
+  }),
+  Y('chip-noise', 'Chiptune Noise Hit', 'Retro', {
+    osc: [{ type: 'noise', gain: 0.6 }],
+    filter: { cutoff: 2000, q: 1, keyTrack: 1 },
+    amp: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 },
+    gain: 1.05,
+  }),
+  Y('synthwave-pad', 'Synthwave Pad', 'Retro', {
+    osc: [
+      { type: 'sawtooth', detune: -12, gain: 0.24 },
+      { type: 'sawtooth', detune: 12, gain: 0.24 },
+      { type: 'pulse25', octave: -1, gain: 0.14 },
+    ],
+    filter: { cutoff: 2200, q: 1, envAmount: 1200, keyTrack: 0.3 },
+    filterEnv: { attack: 1, decay: 1.5, sustain: 0.6, release: 1.5 },
+    amp: { attack: 0.7, decay: 1, sustain: 0.9, release: 2 },
+    vibrato: { rate: 0.3, depth: 10 },
+    gain: 1.0,
+  }),
+  Y('synthwave-bass', 'Synthwave Bass', 'Retro', {
+    osc: [
+      { type: 'sawtooth', gain: 0.45 },
+      { type: 'sawtooth', octave: -1, detune: 5, gain: 0.35 },
+    ],
+    filter: { cutoff: 500, q: 2.5, envAmount: 2400 },
+    filterEnv: { attack: 0.002, decay: 0.16, sustain: 0.25, release: 0.1 },
+    amp: { attack: 0.002, decay: 0.3, sustain: 0.7, release: 0.1 },
+    gain: 0.61,
+  }),
+
+  // ---- jam-band solo backing lead (first try — tell us how it should sound) ----
+  Y('jam-lead', 'Jam Melody Synth', 'Lead', {
+    mono: true, glide: 0.06,
+    osc: [
+      { type: 'sawtooth', detune: -4, gain: 0.3 },
+      { type: 'square', detune: 4, gain: 0.25 },
+      { type: 'sine', octave: -1, gain: 0.25 },
+    ],
+    filter: { cutoff: 1900, q: 2.5, envAmount: 1600, keyTrack: 0.4 },
+    filterEnv: { attack: 0.02, decay: 0.5, sustain: 0.6, release: 0.3 },
+    amp: { attack: 0.01, decay: 0.4, sustain: 0.9, release: 0.25 },
+    vibrato: { rate: 5.2, depth: 12, delay: 0.4 },
+    gain: 0.75,
+  }),
 
   // ---- synthesizers ----
   // osc: [{type, detune (cents), octave, gain}]; envelopes: attack, decay, sustain (0..1), release (s)

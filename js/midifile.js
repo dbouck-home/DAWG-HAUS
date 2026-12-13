@@ -33,7 +33,10 @@ const GM = {
   bassoon: 70, saxophone: 66, trumpet: 56, trombone: 57, 'french-horn': 60, tuba: 58, violin: 40, 'string-section': 48, pizzicato: 45,
   cello: 42, contrabass: 43, harp: 46, 'guitar-acoustic': 25, 'guitar-nylon': 24, 'guitar-electric': 27, 'bass-electric': 33,
   xylophone: 13, marimba: 12, vibraphone: 11, 'soft-keys': 4, 'analog-mono': 81, 'string-pad': 50, 'brass-hit': 62, 'sub-bass': 38,
-  'square-lead': 80, 'saw-lead': 81, 'saw-pad': 90, 'saw-bass': 38,
+  'square-lead': 80, 'saw-lead': 81, 'saw-pad': 90, 'saw-bass': 38, 'saw-synth': 81,
+  rhodes: 4, wurli: 4, 'dx-ep': 5, 'honky-tonk': 3, 'upright-dark': 0, 'lofi-piano': 0, 'toy-piano': 8, 'moog-bass': 38, 'moog-lead': 81,
+  'juno-pad': 89, 'prophet-brass': 62, '808-bass': 38, reese: 38, 'bell-lead': 98, 'big-supersaw': 81, 'edm-pluck': 84, 'wobble-bass': 38,
+  'arp-synth': 80, 'chip-square': 80, 'chip-pulse': 80, 'chip-bass': 38, 'chip-noise': 127, 'synthwave-pad': 90, 'synthwave-bass': 38, 'jam-lead': 81,
 };
 
 export function buildMidiFile(project) {

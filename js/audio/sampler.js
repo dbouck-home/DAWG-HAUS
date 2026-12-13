@@ -101,8 +101,35 @@ export class Sampler {
     amp.gain.linearRampToValueAtTime(peak, t + Math.max(0.002, pr.attack));
     src.connect(filter).connect(amp).connect(this.output);
     src.start(t);
-    const voice = { pitch, start: t, src, amp, releasedAt: null };
-    trackDetune(this, voice, [{ param: src.detune }], src);
+    const extra = [];
+    const detunes = [{ param: src.detune }];
+    // honky-tonk: a second copy of the note, slightly out of tune with the first
+    if (pr.unison) {
+      const s2 = ctx.createBufferSource();
+      s2.buffer = src.buffer;
+      s2.playbackRate.value = src.playbackRate.value;
+      s2.detune.value = detuneNow(this) + pr.unison;
+      src.detune.value -= pr.unison * 0.3;
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.8;
+      s2.connect(g2).connect(filter);
+      s2.start(t);
+      extra.push(s2);
+      detunes.push({ param: s2.detune });
+    }
+    // lo-fi tape wow: slow pitch wobble
+    if (pr.vibrato) {
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = pr.vibrato.rate * (0.85 + Math.random() * 0.3);
+      const lg = ctx.createGain();
+      lg.gain.value = pr.vibrato.depth;
+      lfo.connect(lg);
+      for (const d of detunes) lg.connect(d.param);
+      lfo.start(t);
+      extra.push(lfo);
+    }
+    const voice = { pitch, start: t, src, amp, extra, releasedAt: null };
+    trackDetune(this, voice, detunes, src);
     src.onended = () => this.cleanup(voice);
     this.voices.push(voice);
     return voice;
@@ -132,7 +159,7 @@ export class Sampler {
     const g = v.amp.gain;
     if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else g.cancelScheduledValues(t);
     g.setTargetAtTime(0, t, Math.max(0.004, r / 4));
-    try { v.src.stop(t + r * 1.6 + 0.05); } catch { /* ignore */ }
+    try { v.src.stop(t + r * 1.6 + 0.05); for (const x of v.extra || []) x.stop(t + r * 1.6 + 0.05); } catch { /* ignore */ }
   }
 
   kill(v) {
@@ -142,6 +169,7 @@ export class Sampler {
       v.amp.gain.setValueAtTime(v.amp.gain.value, now);
       v.amp.gain.linearRampToValueAtTime(0, now + 0.01);
       v.src.stop(now + 0.02);
+      for (const x of v.extra || []) x.stop(now + 0.02);
     } catch { /* ignore */ }
     v.releasedAt = v.releasedAt || now;
     this.cleanup(v);
