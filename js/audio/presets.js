@@ -439,8 +439,7 @@ export const PRESETS = [
     filterEnv: { attack: 0.8, decay: 1, sustain: 0.6, release: 1.2 },
     gain: 0.28,
   },
-  // 80s orchestra hit: real string-section and brass recordings stacked in octaves with a timpani-style
-  // thump and a bright "snap", every note cut short, then run through 8-bit vintage-sampler grit
+  // 80s orchestra hit: real string-section and brass recordings stacked in octaves with a bright "snap", every note cut short, then run through 8-bit vintage-sampler grit
   {
     id: 'brass-hit', name: '80s Brass & String Hit', category: 'Brass', kind: 'layer',
     hit: 0.15, cutoff: 9500, bits: 8, gain: 0.85,
@@ -462,15 +461,6 @@ export const PRESETS = [
           gain: 0.35,
         }),
         gain: 0.9,
-      },
-      { // timpani / low boom under it
-        synth: Y('hit-boom', 'boom', 'Brass', {
-          osc: [{ type: 'sine', gain: 0.9 }, { type: 'triangle', octave: 1, gain: 0.15 }],
-          amp: { attack: 0.001, decay: 0.3, sustain: 0, release: 0.15 },
-          pitchEnv: { semis: 5, time: 0.06 },
-          gain: 0.6,
-        }),
-        transpose: -24, gain: 0.6, lenScale: 1.6,
       },
     ],
   },

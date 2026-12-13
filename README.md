@@ -92,7 +92,7 @@ Installed copies pick up the update the next time they're opened.
 
 ## New in 0.9.6
 
-- "Brass Synth Hit" is now "80s Brass & String Hit" (string-led, marcato): string section in two octaves, cellos and pizzicato over trumpet, trombone and horn recordings stacked in octaves with a bright snap and a timpani-style boom, cut short on every note and run through 8-bit vintage-sampler grit. Settings: Hit length, Brightness, Vintage grit
+- "Brass Synth Hit" is now "80s Brass & String Hit" (string-led, marcato): string section in two octaves, cellos and pizzicato over trumpet, trombone and horn recordings stacked in octaves with a bright snap (no low boom), cut short on every note and run through 8-bit vintage-sampler grit. Settings: Hit length, Brightness, Vintage grit
 
 ## Earlier updates
 
