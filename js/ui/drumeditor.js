@@ -71,9 +71,11 @@ export class BeatEditor {
     const velIn = h('input', { type: 'number', min: 1, max: 127, value: this.vel, title: 'Velocity of new hits (Shift-click = accent 127, Alt-click = soft)', onchange: (e) => { this.vel = Math.max(1, Math.min(127, +e.target.value || 100)); e.target.value = this.vel; } });
     velIn.addEventListener('keydown', (e) => e.stopPropagation());
     const patSel = h('select', {
-      title: 'Fill this clip with a starter beat',
+      title: 'Fill this clip with a beat from the library, by style (hip-hop, trap, funk, gospel shuffle…)',
       onchange: (e) => { const i = +e.target.value; e.target.value = ''; e.target.blur(); if (i >= 0) this.applyPattern(PATTERNS[i]); },
-    }, h('option', { value: '' }, 'Starter beat…'), PATTERNS.map((pt, i) => h('option', { value: String(i) }, pt.name)));
+    }, h('option', { value: '' }, 'Beat library…'),
+    [...new Set(PATTERNS.map((pt) => pt.style || 'Other'))].map((style) => h('optgroup', { label: style },
+      PATTERNS.map((pt, i) => ((pt.style || 'Other') === style ? h('option', { value: String(i) }, pt.name) : null)))));
     this.title = h('div', { class: 'pr-title' });
     const toolbar = h('div', { class: 'pr-toolbar' },
       this.title,
@@ -389,10 +391,11 @@ export class BeatEditor {
     const c = this.clip;
     if (!c) return;
     const m = this.meter;
-    const step = PPQ / 4;
+    const step = pt.step || PPQ / 4;
     this.beginWork();
     const notes = [];
     let bar = Math.floor(m.tickToBar(c.start) + 1e-9);
+    let stepNo = 0; // counts steps across bars, so 2-bar patterns carry on into the next bar
     for (let guard = 0; guard < 500; guard++, bar++) {
       const bs = m.barToTick(bar) - c.start;
       const be = m.barToTick(bar + 1) - c.start;
@@ -400,18 +403,23 @@ export class BeatEditor {
       const stepsInBar = Math.floor((be - bs) / step);
       for (const [note, str] of Object.entries(pt.rows)) {
         for (let i = 0; i < stepsInBar; i++) {
-          const ch = str[i % str.length];
+          const ch = str[(stepNo + i) % str.length];
           const t = bs + i * step;
           if (t < 0 || t >= patternLength(c) || ch === '-') continue;
-          notes.push({ id: nid(), t, d: step, p: +note, v: ch === 'X' ? 127 : 100 });
+          notes.push({ id: nid(), t, d: step, p: +note, v: ch === 'X' ? 127 : ch === 'g' ? 45 : 100 });
         }
       }
+      stepNo += stepsInBar;
     }
     this.work = notes;
     this.grid = step;
     this.gridSel.value = String(step);
     this.commit();
-    toast(`Added the "${pt.name}" beat — edit any step to make it yours.`);
+    const sw = pt.swing || 0;
+    const id = this.clipId;
+    this.store.mutate((p) => { for (const t of p.tracks) for (const cl of t.clips) if (cl.id === id) { if (sw) { cl.swing = sw; cl.swingGrid = PPQ / 4; } else delete cl.swing; } });
+    this.swingIn.value = sw; this.swingLabel.textContent = `${sw}%`;
+    toast(`Added the "${pt.name}" beat${sw ? ` with ${sw}% swing` : ''} — edit any step to make it yours.`);
   }
 
   clearAll() {

@@ -105,6 +105,18 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.3.0 — writing faster
+- **Key highlighting.** The piano roll shades the rows in the song's key (dots on the keys; the home note is brighter). Set the key in the Chords tab or with Find tempo & key.
+- **Snap to key.** Turn it on and new or dragged notes only land on notes in the key.
+- **Add chords with one click.** Use **Add → Chords / 7th chords / add9 / Power chords / Octaves**, then double-click to place a whole chord built from the key.
+- **Tools ▾** works on the selected notes (or all):
+  - **Humanize** (small timing and velocity drift)
+  - **Arpeggiate chords** (up, down, up-and-down, random, speed, 1–3 octaves, note length)
+  - **Strum down/up**
+  - **Legato**
+  - **Fit notes to key**
+- **Beat library by style.** In the beat editor, **Beat library…** has 32 beats grouped by style: hip-hop (boom bap, dusty, lo-fi), trap and drill, pop/rock, funk and soul, gospel shuffle and 6/8, dance and Latin/world. They include ghost notes, 2-bar patterns, triplet shuffles and swing.
+
 ## New in 1.2.0 — mixing tools
 - **Shared Reverb and Delay buses.** Every song has a Reverb bus and a Delay bus. In the Mixer, each track has **Rev** and **Del** send sliders: turn them up to put that track in the shared space. Edit the bus effects with the bus's **FX…** button (or the bus tabs in Effects).
 - **Sidechain pump.** Mixer → **Pump…** (or right-click a track → Sidechain pump…). Pick the track to follow (usually the drums: kick only), how deep, and how fast it swells back.

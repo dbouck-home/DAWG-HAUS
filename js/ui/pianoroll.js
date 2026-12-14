@@ -7,6 +7,8 @@ import { colorForTrack } from '../audio/presets.js';
 import { h, openModal, toast, popupMenu, promptText } from './dom.js';
 import { shade } from './timeline.js';
 import { patternLength } from '../project.js';
+import { songKey, diatonic, keyName } from './chords.js';
+import { TempoMap } from '../timing.js';
 
 const KEYS_W = 46;
 const VEL_H = 74;
@@ -38,6 +40,11 @@ export class PianoRoll {
     this.litKeys = new Set(); // pitches being played right now (keys + matching notes light up)
     engine.on('live', (p, on, trackId) => { if (trackId && trackId !== this.track?.id) return; if (on) this.litKeys.add(p); else this.litKeys.delete(p); if (this.clip) this.draw(); });
     this.quant = { grid: PPQ / 4, strength: 100, swing: 0, ends: false };
+    this.scaleOn = true; // shade the rows that are in the song's key
+    this.keySnap = false; // new / moved notes land only on notes in the key
+    this.chordMode = 'off'; // double-click adds a chord built from the key
+    this.arp = { mode: 'up', rate: PPQ / 4, octaves: 1, gate: 80 };
+    this.human = { ms: 12, vel: 10 };
     this.build();
   }
 
@@ -84,6 +91,18 @@ export class PianoRoll {
       h('label', { class: 'pfield' }, 'Length', lenSel),
       h('label', { class: 'pfield' }, 'Velocity', velIn),
       h('div', { class: 'pgroup' },
+        this.scaleBtn = h('button', { class: 'pbtn active', title: 'Highlight the notes in the song\'s key (set the key in the Chords tab or Find tempo & key)', onclick: () => { this.scaleOn = !this.scaleOn; this.refreshKeyBtns(); this.draw(); } }, 'Key'),
+        this.snapBtn = h('button', { class: 'pbtn', title: 'Snap to key: new and moved notes only land on notes in the key — no wrong notes', onclick: () => { this.keySnap = !this.keySnap; this.refreshKeyBtns(); } }, 'Snap to key')),
+      h('label', { class: 'pfield', title: 'Double-click to add a whole chord from the song\'s key instead of one note' }, 'Add',
+        this.chordSel = h('select', { onchange: (e) => { this.chordMode = e.target.value; e.target.blur(); } },
+          h('option', { value: 'off' }, 'Single notes'),
+          h('option', { value: 'triad' }, 'Chords (3 notes)'),
+          h('option', { value: 'seventh' }, '7th chords (4 notes)'),
+          h('option', { value: 'add9' }, 'add9 chords'),
+          h('option', { value: 'power' }, 'Power chords'),
+          h('option', { value: 'octave' }, 'Octaves'))),
+      h('div', { class: 'pgroup' },
+        h('button', { class: 'pbtn', title: 'Humanize, arpeggiate, strum, legato, fit to key…', onclick: (e) => this.toolsMenu(e) }, 'Tools ▾'),
         h('button', { class: 'pbtn accent', title: 'Quantize the selected notes (or all notes) — Q', onclick: () => this.quantizeDialog() }, 'Quantize…'),
         h('button', { class: 'pbtn', title: 'Transpose down a semitone (↓, Shift = octave)', onclick: () => this.transpose(-1) }, '♭'),
         h('button', { class: 'pbtn', title: 'Transpose up a semitone (↑, Shift = octave)', onclick: () => this.transpose(1) }, '♯'),
@@ -133,6 +152,7 @@ export class PianoRoll {
     this.empty.hidden = !!c;
     this.body.style.visibility = c ? 'visible' : 'hidden';
     if (!c) { this.title.textContent = 'Piano Roll'; return; }
+    this.refreshKeyBtns();
     ensureNoteIds(c);
     for (const id of [...this.sel]) if (!c.notes.some((n) => n.id === id)) this.sel.delete(id);
     const bar = Math.floor(this.meter.tickToBar(c.start)) + 1;
@@ -193,10 +213,13 @@ export class PianoRoll {
     this.gridCanvas.style.top = `${y0}px`;
     const firstRow = Math.floor(y0 / this.rowH);
     const lastRow = Math.ceil((y0 + H) / this.rowH);
+    const scale = this.scaleOn ? this.scalePcs() : null;
+    const tonic = scale ? scale[0] : -1;
     for (let r = firstRow; r <= lastRow && r < 128; r++) {
       const p = 127 - r;
       const y = r * this.rowH - y0;
-      g.fillStyle = BLACK.has(p % 12) ? '#15181d' : '#1b1f26';
+      if (scale) g.fillStyle = p % 12 === tonic ? '#1f2c3a' : scale.includes(p % 12) ? '#1c232c' : '#121418';
+      else g.fillStyle = BLACK.has(p % 12) ? '#15181d' : '#1b1f26';
       g.fillRect(0, y, W, this.rowH);
       g.fillStyle = p % 12 === 0 ? '#323a47' : '#20252d';
       g.fillRect(0, y + this.rowH - 1, W, 1);
@@ -291,6 +314,10 @@ export class PianoRoll {
       if (black && !lit) { k.fillStyle = '#d9dde4'; k.fillRect(KEYS_W - 12, y, 12, this.rowH); k.fillStyle = '#22262d'; k.fillRect(0, y + 1, KEYS_W - 12, this.rowH - 2); }
       k.fillStyle = 'rgba(0,0,0,0.25)'; k.fillRect(0, y + this.rowH - 1, KEYS_W, 1);
       if (p % 12 === 0) { k.fillStyle = '#333'; k.fillText(noteName(p), 4, y + this.rowH / 2); }
+      if (scale?.includes(p % 12) && this.rowH >= 6) {
+        k.fillStyle = p % 12 === tonic ? '#2f7fc0' : '#7bafd4';
+        k.beginPath(); k.arc(KEYS_W - 5, y + this.rowH / 2, Math.min(2.5, this.rowH / 3), 0, Math.PI * 2); k.fill();
+      }
     }
 
     // velocity lane
@@ -447,15 +474,18 @@ export class PianoRoll {
         return;
       }
       // double-click empty space to add a note
-      const p = 127 - Math.floor(y / this.rowH);
+      let p = 127 - Math.floor(y / this.rowH);
       if (p < 0 || p > 127) return;
+      if (this.keySnap || this.chordMode !== 'off') p = this.snapPitch(p, true);
       const t = this.snapRel(x / this.ppt, 'floor');
       this.beginWork();
-      const n = { id: newId(), t, d: this.newNoteLen(), p, v: this.newVel };
-      this.lastLen = n.d;
-      this.work.push(n);
-      this.sel.clear(); this.sel.add(n.id);
-      this.audition(p, this.newVel);
+      const d = this.newNoteLen();
+      const pitches = this.chordFrom(p).filter((q) => q >= 0 && q <= 127);
+      const added = pitches.map((q) => ({ id: newId(), t, d, p: q, v: this.newVel }));
+      this.lastLen = d;
+      this.work.push(...added);
+      this.sel = new Set(added.map((n) => n.id));
+      for (const q of pitches) this.audition(q, this.newVel);
       this.commit();
     });
     el.addEventListener('pointerdown', (e) => {
@@ -501,9 +531,9 @@ export class PianoRoll {
             const dp = Math.round((y - c2.y) / this.rowH);
             for (const w of this.work) {
               const o = orig.get(w.id);
-              if (o) { w.t = Math.max(0, o.t + shift); w.p = Math.max(0, Math.min(127, o.p + dp)); }
+              if (o) { w.t = Math.max(0, o.t + shift); w.p = this.snapPitch(Math.max(0, Math.min(127, o.p + dp)), this.keySnap); }
             }
-            const np = Math.max(0, Math.min(127, anchor.p + dp));
+            const np = this.snapPitch(Math.max(0, Math.min(127, anchor.p + dp)), this.keySnap);
             if (np !== lastPitch) { lastPitch = np; this.audition(np, n.v); }
           };
         }
@@ -685,6 +715,197 @@ export class PianoRoll {
       // without "note ends", notes keep their length and just move
     }
     this.commit(`Quantized ${tg.length} note${tg.length === 1 ? '' : 's'}.`);
+  }
+
+  // ---------- key, chords and writing tools ----------
+  /** Pitch classes of the song's key, tonic first. */
+  scalePcs() { return diatonic(songKey(this.store.project)).map((c) => c.root); }
+
+  refreshKeyBtns() {
+    this.scaleBtn.classList.toggle('active', this.scaleOn);
+    this.snapBtn.classList.toggle('active', this.keySnap);
+    const k = keyName(songKey(this.store.project));
+    this.scaleBtn.textContent = `Key: ${k}`;
+    this.snapBtn.title = `Snap to key: new and moved notes only land on notes in ${k} — no wrong notes`;
+  }
+
+  /** Nearest pitch that's in the key (ties go up). */
+  snapPitch(p, on = true) {
+    if (!on) return p;
+    const sc = this.scalePcs();
+    for (let d = 0; d < 7; d++) {
+      if (sc.includes((((p + d) % 12) + 12) % 12) && p + d <= 127) return p + d;
+      if (sc.includes((((p - d) % 12) + 12) % 12) && p - d >= 0) return p - d;
+    }
+    return p;
+  }
+
+  /** The notes to add for one double-click: a single note, or a chord stacked in the key from p. */
+  chordFrom(p) {
+    if (this.chordMode === 'off') return [p];
+    if (this.chordMode === 'power') return [p, p + 7, p + 12];
+    if (this.chordMode === 'octave') return [p, p + 12];
+    const sc = this.scalePcs();
+    const deg = sc.indexOf(((p % 12) + 12) % 12);
+    if (deg < 0) return [p];
+    // walk up the scale: the 3rd, 5th, 7th (and 9th) above the root
+    const up = (steps) => {
+      let q = p; let d = deg;
+      for (let i = 0; i < steps; i++) { const next = sc[(d + 1) % 7]; q += ((next - sc[d % 7]) + 12) % 12; d = (d + 1) % 7; }
+      return q;
+    };
+    const iv = this.chordMode === 'seventh' ? [0, 2, 4, 6] : this.chordMode === 'add9' ? [0, 2, 4, 8] : [0, 2, 4];
+    return iv.map(up);
+  }
+
+  /** Notes grouped into chords: notes that start together (within a 1/64) form one group. */
+  chordGroups(notes) {
+    const sorted = [...notes].sort((a, b) => a.t - b.t || a.p - b.p);
+    const groups = [];
+    for (const n of sorted) {
+      const g = groups[groups.length - 1];
+      if (g && n.t - g[0].t <= PPQ / 16) g.push(n); else groups.push([n]);
+    }
+    return groups;
+  }
+
+  toolsMenu(e) {
+    if (!this.clip) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const what = this.sel.size ? `${this.sel.size} selected` : 'all notes';
+    popupMenu(r.left, r.bottom + 2, [
+      { label: 'Humanize…', hint: what, onClick: () => this.humanizeDialog() },
+      { label: 'Arpeggiate chords…', hint: what, onClick: () => this.arpDialog() },
+      { label: 'Strum down', hint: 'low → high, like a guitar', onClick: () => this.strum(1) },
+      { label: 'Strum up', hint: 'high → low', onClick: () => this.strum(-1) },
+      { label: 'Legato', hint: 'stretch notes to the next one', onClick: () => this.legato() },
+      { label: 'Fit notes to key', hint: keyName(songKey(this.store.project)), onClick: () => this.fitToKey() },
+    ]);
+  }
+
+  ticksPerMs() {
+    const bpm = new TempoMap(this.store.project.tempos).bpmAt(this.clip.start);
+    return (bpm / 60) * PPQ / 1000;
+  }
+
+  /** Small random shifts in timing and velocity so programmed parts feel played. */
+  humanize({ ms, vel }, seed = Date.now()) {
+    let x = seed % 2147483647 || 1;
+    const rnd = () => { x = (x * 48271) % 2147483647; return x / 2147483647; };
+    const bell = () => (rnd() + rnd() + rnd()) / 1.5 - 1; // -1..1, most values near 0
+    const maxT = ms * this.ticksPerMs();
+    this.beginWork();
+    const tg = this.targets();
+    for (const n of tg) {
+      if (maxT) { const nt = Math.max(0, Math.round(n.t + bell() * maxT)); n.d = Math.max(15, n.d - (nt - n.t)); n.t = nt; }
+      if (vel) n.v = Math.max(1, Math.min(127, Math.round(n.v + bell() * vel)));
+    }
+    this.commit(`Humanized ${tg.length} note${tg.length === 1 ? '' : 's'}.`);
+  }
+
+  humanizeDialog() {
+    const ms = h('input', { type: 'range', min: 0, max: 40, step: 1, value: this.human.ms });
+    const msL = h('span', { class: 'qv' }, `±${this.human.ms} ms`);
+    ms.oninput = () => { msL.textContent = `±${ms.value} ms`; };
+    const vel = h('input', { type: 'range', min: 0, max: 40, step: 1, value: this.human.vel });
+    const velL = h('span', { class: 'qv' }, `±${this.human.vel}`);
+    vel.oninput = () => { velL.textContent = `±${vel.value}`; };
+    openModal({
+      title: `Humanize ${this.sel.size ? 'selected notes' : 'all notes'}`,
+      body: h('div', {},
+        h('label', { class: 'row' }, h('span', {}, 'Timing'), ms, msL),
+        h('label', { class: 'row' }, h('span', {}, 'Velocity'), vel, velL),
+        h('div', { class: 'hint' }, 'Nudges each note a little early or late and a little softer or harder — most notes only a tiny bit, the way a real player drifts. 5–15 ms sounds natural; more sounds sloppy.')),
+      buttons: [{ label: 'Cancel' }, { label: 'Humanize', kind: 'primary', onClick: () => { this.human = { ms: +ms.value, vel: +vel.value }; this.humanize(this.human); } }],
+    });
+  }
+
+  /** Turn held chords into arpeggios. */
+  arpeggiate({ mode, rate, octaves, gate }, seed = 12345) {
+    let x = seed;
+    const rnd = () => { x = (x * 48271) % 2147483647; return x / 2147483647; };
+    this.beginWork();
+    const tg = this.targets();
+    const ids = new Set(tg.map((n) => n.id));
+    const out = [];
+    let made = 0;
+    for (const g of this.chordGroups(tg)) {
+      if (g.length < 2 && octaves < 2) { out.push(...g); continue; }
+      const base = [...new Set(g.map((n) => n.p))].sort((a, b) => a - b);
+      let seq = [];
+      for (let o = 0; o < octaves; o++) seq.push(...base.map((p) => p + 12 * o));
+      seq = seq.filter((p) => p <= 127);
+      if (mode === 'down') seq.reverse();
+      else if (mode === 'updown') seq = seq.concat(seq.slice(1, -1).reverse());
+      else if (mode === 'downup') { const d = [...seq].reverse(); seq = d.concat(d.slice(1, -1).reverse()); }
+      else if (mode === 'played') seq = g.map((n) => n.p);
+      const start = g[0].t;
+      const end = Math.max(...g.map((n) => n.t + n.d));
+      const v = Math.round(g.reduce((a, n) => a + n.v, 0) / g.length);
+      let i = 0;
+      for (let t = start; t < end - 1; t += rate, i++) {
+        const p = mode === 'random' ? seq[Math.floor(rnd() * seq.length)] : seq[i % seq.length];
+        out.push({ id: newId(), t: Math.round(t), d: Math.max(15, Math.round(Math.min(rate * gate / 100, end - t))), p, v });
+      }
+      made++;
+    }
+    this.work = this.work.filter((n) => !ids.has(n.id)).concat(out);
+    this.sel = new Set(out.map((n) => n.id));
+    this.commit(made ? `Arpeggiated ${made} chord${made === 1 ? '' : 's'}.` : 'Nothing to arpeggiate — select some chords (notes that start together) first.');
+  }
+
+  arpDialog() {
+    const a = this.arp;
+    const modeSel = h('select', {}, [['up', 'Up'], ['down', 'Down'], ['updown', 'Up and down'], ['downup', 'Down and up'], ['random', 'Random'], ['played', 'In the order played']]
+      .map(([v, l]) => h('option', { value: v, selected: v === a.mode }, l)));
+    const rateSel = h('select', {}, NOTE_GRIDS.filter((g) => g.value !== 'off' && g.value <= PPQ).map((g) => h('option', { value: String(g.value), selected: Math.abs(g.value - a.rate) < 0.01 }, g.label)));
+    const octSel = h('select', {}, [1, 2, 3].map((o) => h('option', { value: String(o), selected: o === a.octaves }, `${o} octave${o > 1 ? 's' : ''}`)));
+    const gate = h('input', { type: 'range', min: 10, max: 100, step: 5, value: a.gate });
+    const gateL = h('span', { class: 'qv' }, `${a.gate}%`);
+    gate.oninput = () => { gateL.textContent = `${gate.value}%`; };
+    openModal({
+      title: 'Arpeggiate chords',
+      body: h('div', {},
+        h('label', { class: 'row' }, h('span', {}, 'Pattern'), modeSel),
+        h('label', { class: 'row' }, h('span', {}, 'Speed'), rateSel),
+        h('label', { class: 'row' }, h('span', {}, 'Range'), octSel),
+        h('label', { class: 'row' }, h('span', {}, 'Note length'), gate, gateL),
+        h('div', { class: 'hint' }, 'Every chord (notes that start together) becomes a run of single notes that lasts as long as the chord did. Tip: add chords with Add → Chords, then arpeggiate them. Undo brings the chords back.')),
+      buttons: [{ label: 'Cancel' }, {
+        label: 'Arpeggiate', kind: 'primary',
+        onClick: () => { this.arp = { mode: modeSel.value, rate: +rateSel.value, octaves: +octSel.value, gate: +gate.value }; this.arpeggiate(this.arp); },
+      }],
+    });
+  }
+
+  /** Spread each chord's notes out a little, like a strum. dir 1 = low to high. */
+  strum(dir) {
+    this.beginWork();
+    const step = Math.round(18 * this.ticksPerMs()); // ~18 ms between strings
+    let made = 0;
+    for (const g of this.chordGroups(this.targets())) {
+      if (g.length < 2) continue;
+      const order = [...g].sort((a, b) => (a.p - b.p) * dir);
+      const t0 = Math.min(...g.map((n) => n.t));
+      order.forEach((n, i) => { const end = n.t + n.d; n.t = t0 + i * step; n.d = Math.max(15, end - n.t); });
+      made++;
+    }
+    this.commit(made ? `Strummed ${made} chord${made === 1 ? '' : 's'}.` : 'Nothing to strum — select some chords first.');
+  }
+
+  /** Each note lasts until the next note starts. */
+  legato() {
+    this.beginWork();
+    const groups = this.chordGroups(this.targets());
+    for (let i = 0; i < groups.length - 1; i++) for (const n of groups[i]) n.d = Math.max(15, groups[i + 1][0].t - n.t);
+    this.commit('Notes stretched to the next note.');
+  }
+
+  fitToKey() {
+    this.beginWork();
+    let moved = 0;
+    for (const n of this.targets()) { const q = this.snapPitch(n.p); if (q !== n.p) { n.p = q; moved++; } }
+    this.commit(moved ? `Moved ${moved} note${moved === 1 ? '' : 's'} into ${keyName(songKey(this.store.project))}.` : 'Every note is already in the key.');
   }
 
   quantizeDialog() {

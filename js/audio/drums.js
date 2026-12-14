@@ -543,12 +543,46 @@ export class DrumKit {
 }
 
 // ---------- starter patterns (16 steps per bar; x = hit, X = accent, - = rest) ----------
+// Beat library by style. Rows are steps (16ths unless `step` says otherwise; 32 chars = 2 bars):
+// x = hit, X = accent, g = ghost note. `swing` sets the clip's swing (%), `step` the step length in ticks.
 export const PATTERNS = [
-  { name: 'Four on the Floor', rows: { 36: 'x---x---x---x---', 39: '----x-------x---', 42: '--x---x---x---x-', 46: '------------x---' } },
-  { name: 'Basic Rock', rows: { 36: 'x-------x-x-----', 38: '----X-------X---', 42: 'x-x-x-x-x-x-x-x-' } },
-  { name: 'Boom Bap', rows: { 36: 'x------xx-x-----', 38: '----X-------X---', 42: 'x-x-x-x-x-x-x-xx' } },
-  { name: 'Trap', rows: { 36: 'x------x--x-----', 38: '--------X-------', 42: 'x-x-xxx-x-x-x-xx', 46: '--------------x-' } },
-  { name: 'Disco', rows: { 36: 'x---x---x---x---', 38: '----x-------x---', 46: '--x---x---x---x-', 42: 'x---x---x---x---' } },
-  { name: 'Reggaeton', rows: { 36: 'x---x---x---x---', 38: '---x--x----x--x-', 42: 'x-x-x-x-x-x-x-x-' } },
-  { name: 'Bossa Nova', rows: { 36: 'x--xx--xx--xx--x', 37: 'x--x--x---x--x--', 42: 'xxxxxxxxxxxxxxxx' } },
+  // Hip-hop
+  { style: 'Hip-hop', name: 'Boom Bap', swing: 30, rows: { 36: 'x------xx-x-----', 38: '----X-------X---', 42: 'x-x-x-x-x-x-x-xx' } },
+  { style: 'Hip-hop', name: 'Boom Bap (dusty)', swing: 45, rows: { 36: 'x-----x---x--x--x-----x--x------', 38: '----X--g----X-g-----X--g----X---', 42: 'x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-', 46: '--------------x---------------x-' } },
+  { style: 'Hip-hop', name: 'Lo-fi Lazy', swing: 55, rows: { 36: 'x-----x-----x---x-----x--x------', 37: '----x-------x-------x-------x---', 42: 'x-g-x-g-x-g-x-g-x-g-x-g-x-g-x-g-' } },
+  { style: 'Hip-hop', name: 'West Coast', rows: { 36: 'x--x--x---x-----', 39: '----X-------X---', 42: 'x-x-x-x-x-x-x-x-' } },
+  // Trap
+  { style: 'Trap', name: 'Trap', rows: { 36: 'x------x--x-----', 38: '--------X-------', 42: 'x-x-xxx-x-x-x-xx', 46: '--------------x-' } },
+  { style: 'Trap', name: 'Trap Rolls', rows: { 36: 'x-----x---x-----x------x--x-----', 39: '--------X---------------X-------', 42: 'x-x-x-xxx-x-xxxxx-x-x-x-xxxxxxxx' } },
+  { style: 'Trap', name: 'Drill', rows: { 36: 'x------x---x----x------x-x------', 38: '------X--------x------X-----X---', 42: 'x--x--x-x--x-x--x--x--x-x--x-x--' } },
+  // Pop / Rock
+  { style: 'Pop & Rock', name: 'Basic Rock', rows: { 36: 'x-------x-x-----', 38: '----X-------X---', 42: 'x-x-x-x-x-x-x-x-' } },
+  { style: 'Pop & Rock', name: 'Rock + Crash', rows: { 36: 'x-------x-x-----x-------x-x---x-', 38: '----X-------X-------X-------X-XX', 42: '--x-x-x-x-x-x-x---x-x-x-x-x-x---', 49: 'x---------------' + '----------------' } },
+  { style: 'Pop & Rock', name: 'Pop Ballad', rows: { 36: 'x-------x-------', 37: '----x-------x---', 42: 'x-x-x-x-x-x-x-x-' } },
+  { style: 'Pop & Rock', name: 'Half-time', rows: { 36: 'x-----x---x-----', 38: '--------X-------', 42: 'x-x-x-x-x-x-x-x-' } },
+  { style: 'Pop & Rock', name: 'Driving 8ths', rows: { 36: 'x-x-----x-x-----', 38: '----X-------X---', 42: 'X-x-X-x-X-x-X-x-' } },
+  { style: 'Pop & Rock', name: 'Ride Groove', rows: { 36: 'x-----x-x-------', 38: '----X-------X---', 51: 'x-x-x-x-x-x-x-x-', 44: '----x-------x---' } },
+  // Funk / Soul / R&B
+  { style: 'Funk & Soul', name: 'Funk', rows: { 36: 'x-x----x--x-----', 38: '----X--g-g--X--g', 42: 'xxxxxxxxxxxxxxxx', 46: '-------x--------' } },
+  { style: 'Funk & Soul', name: 'Funky Drummer-ish', rows: { 36: 'x-x---x---x--x--', 38: '----X--g-g-gX--g', 42: 'x-x-x-x-x-xx-x-x', 46: '-------x--------' } },
+  { style: 'Funk & Soul', name: 'Motown', rows: { 36: 'x---x---x---x---', 38: '----X-------X---', 39: '----x-------x---', 54: 'x-x-x-x-x-x-x-x-' } },
+  { style: 'Funk & Soul', name: 'R&B Slow Jam', swing: 40, rows: { 36: 'x------x-x------', 39: '----X-------X---', 42: 'x-x-x-xxx-x-x-x-', 37: '-------------x--' } },
+  { style: 'Funk & Soul', name: 'Neo-soul', swing: 50, rows: { 36: 'x-----x---x-x---x------x---x----', 37: '----x--g----x-------x--g----x-g-', 42: 'x-g-x-g-x-g-x-g-x-g-x-g-x-g-x-g-' } },
+  // Gospel / shuffle (triplet steps: 12 per bar)
+  { style: 'Gospel & Shuffle', name: 'Gospel Shuffle', step: 320, rows: { 36: 'x-----x-x---', 38: '---X-g---X-g', 42: 'x-xx-xx-xx-x' } },
+  { style: 'Gospel & Shuffle', name: 'Gospel Chops', step: 320, rows: { 36: 'x--x--x--xx-', 38: '---X-g-g-X-X', 42: 'x-xx-xx-xx-x', 49: '-----------x' } },
+  { style: 'Gospel & Shuffle', name: 'Blues Shuffle', step: 320, rows: { 36: 'x-----x-----', 38: '---X-----X--', 51: 'x-xx-xx-xx-x' } },
+  { style: 'Gospel & Shuffle', name: '6/8 Ballad', step: 320, rows: { 36: 'x-----x-----', 38: '------X-----', 42: 'xxxxxxxxxxxx' } },
+  // Dance / electronic
+  { style: 'Dance', name: 'Four on the Floor', rows: { 36: 'x---x---x---x---', 39: '----x-------x---', 42: '--x---x---x---x-', 46: '------------x---' } },
+  { style: 'Dance', name: 'House', rows: { 36: 'x---x---x---x---', 39: '----x-------x---', 46: '--x---x---x---x-', 42: 'x-xxx-xxx-xxx-xx' } },
+  { style: 'Dance', name: 'Disco', rows: { 36: 'x---x---x---x---', 38: '----x-------x---', 46: '--x---x---x---x-', 42: 'x---x---x---x---' } },
+  { style: 'Dance', name: 'Techno', rows: { 36: 'x---x---x---x---', 39: '----x-------x---', 42: '--x---x---x---x-', 56: '---x------x--x--' } },
+  { style: 'Dance', name: 'Breakbeat', rows: { 36: 'x-x-------x-----', 38: '----X--g-g--X---', 42: 'x-x-x-x-x-x-x-x-' } },
+  { style: 'Dance', name: 'Drum & Bass', rows: { 36: 'x---------x-----', 38: '----X-------X---', 42: 'x-x-x-x-x-x-x-x-' } },
+  // Latin / world
+  { style: 'Latin & World', name: 'Reggaeton', rows: { 36: 'x---x---x---x---', 38: '---x--x----x--x-', 42: 'x-x-x-x-x-x-x-x-' } },
+  { style: 'Latin & World', name: 'Bossa Nova', rows: { 36: 'x--xx--xx--xx--x', 37: 'x--x--x---x--x--', 42: 'xxxxxxxxxxxxxxxx' } },
+  { style: 'Latin & World', name: 'Afrobeats', rows: { 36: 'x---x---x---x---', 37: '---x--x----x--x-', 70: 'x-xxx-xxx-xxx-xx', 39: '----x-------x---' } },
+  { style: 'Latin & World', name: 'Reggae One Drop', rows: { 36: '--------x-------', 37: '--------x-------', 42: 'x-x-x-x-x-x-x-x-' } },
 ];
