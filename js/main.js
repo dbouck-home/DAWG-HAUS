@@ -17,6 +17,7 @@ import { openTuner } from './ui/tuner.js';
 import { arrowBend } from './ui/bendwheel.js';
 import { ChordPad, keyName, NOTE_NAMES } from './ui/chords.js';
 import { analyzeAudio, keyFromNotes, detectDrumHits } from './audio/analyze.js';
+import { reverse, normalize as normalizeData, soundRegions, timeStretch, pitchShift } from './audio/audioedit.js';
 import { AUDIO_KINDS, demoProject, newProject, newTrack, newClip, migrateProject, splitClip, uid } from './project.js';
 import { updateProjectMeta, savedFolders, setSavedFolders, imageToCover, loadProject, lastProjectId, listProjects, deleteProject, exportProjectFile, pickProjectFile, saveProject, importEmbeddedAudio, saveAudio } from './storage.js';
 import { MidiInput, KEYMAP } from './midi.js';
@@ -184,12 +185,37 @@ async function boot() {
     const tm = new TempoMap(store.project.tempos);
     const endTick = Math.round(tm.secToTick(tm.tickToSec(startTick) + data.length / sampleRate));
     const tr = store.track(trackId);
-    const n = (tr?.clips.length || 0) + 1;
+    // number takes per track, counting every take ever recorded there (alternate takes included)
+    const n = Math.max(tr?.takeCount || 0, tr?.clips.reduce((m, c) => m + (c.takes?.length || 1), 0) || 0) + 1;
     const clip = { ...newClip(startTick, endTick - startTick, []), audioId, srcOffset: 0, name: `Take ${n}` };
-    store.mutate((p) => { p.tracks.find((t) => t.id === trackId)?.clips.push(clip); });
+    store.mutate((p) => {
+      const t = p.tracks.find((x) => x.id === trackId);
+      if (!t) return;
+      // recording over an earlier take keeps it as an alternate take of the new clip (right-click → Takes)
+      const takes = [{ audioId, srcOffset: 0, name: clip.name }];
+      const keep = [];
+      for (const c of t.clips) {
+        const cEnd = c.start + c.length;
+        const overlaps = c.audioId && !(c.loop && c.loop < c.length) && c.start < endTick && cEnd > startTick;
+        if (!overlaps) { keep.push(c); continue; }
+        if (c.start <= startTick + 1) {
+          const shift = tm.tickToSec(startTick) - tm.tickToSec(c.start);
+          for (const tk of c.takes || [{ audioId: c.audioId, srcOffset: c.srcOffset || 0, name: c.name }]) {
+            if (!takes.some((x) => x.audioId === tk.audioId)) takes.push({ ...tk, srcOffset: (tk.srcOffset || 0) + shift });
+          }
+        }
+        // what's left of the old clip before and after the new take stays where it was
+        if (c.start < startTick) keep.push({ ...c, length: startTick - c.start, fadeOut: 0 });
+        if (cEnd > endTick) keep.push({ ...c, id: uid('clp'), start: endTick, length: cEnd - endTick, fadeIn: 0, srcOffset: (c.srcOffset || 0) + tm.tickToSec(endTick) - tm.tickToSec(c.start), takes: undefined });
+      }
+      if (takes.length > 1) clip.takes = takes;
+      t.clips = [...keep, clip];
+      t.takeCount = n;
+    });
+    if (clip.takes) toast(`Saved Take ${n} — it has ${clip.takes.length} takes now. Right-click it to switch between them.`, 6000);
     store.ui.selectedClipId = clip.id;
     timeline.updateSelection();
-    toast(`Saved Take ${n} (${(data.length / sampleRate).toFixed(1)} s).`);
+    if (!clip.takes) toast(`Saved Take ${n} (${(data.length / sampleRate).toFixed(1)} s).`);
   });
   engine.on('loading', () => { headers.render(); if (dock.open && dock.tab === 'instrument') instPanel.render(); });
 
@@ -963,6 +989,7 @@ async function boot() {
     popupMenu(e.clientX, e.clientY, [
       { label: 'Find tempo & key…', onClick: () => analyzeDialog(f.track, sameTrack) },
       ...(isAudio ? [{ label: 'Make MIDI drum track…', hint: f.track.audioKind === 'drums' ? '' : 'for drum recordings', onClick: () => drumsToMidiDialog(f.track, sameTrack) }] : []),
+      ...(isAudio ? audioClipItems(f) : []),
       '-',
       { label: group.length > 1 ? `Copy ${group.length} clips` : 'Copy', hint: 'Ctrl+C', onClick: () => copySelection() },
       { label: group.length > 1 ? `Duplicate ${group.length} clips` : 'Duplicate', hint: 'Ctrl+D', onClick: () => duplicateClip() },
@@ -977,6 +1004,169 @@ async function boot() {
     const L = c.loop && c.loop > 0 ? Math.min(c.loop, c.length) : c.length;
     const from = c.srcOffset || 0;
     return [from, from + (tm.tickToSec(c.start + L) - tm.tickToSec(c.start))];
+  }
+
+  // ---------- editing recordings ----------
+  async function bufFor(id) {
+    engine.ensureContext();
+    return engine.audioBuffers.get(id) || await engine.loadAudioBuffer(id);
+  }
+
+  async function storeAudio(data, sampleRate) {
+    const id = `aud_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    await saveAudio({ id, sampleRate, data });
+    const b = engine.ctx.createBuffer(1, data.length, sampleRate);
+    b.copyToChannel(data, 0);
+    engine.audioBuffers.set(id, b);
+    return id;
+  }
+
+  /**
+   * Replace a clip's recording with a processed copy. The original is kept (c.orig) so
+   * "Restore original recording" can undo every edit, even after the undo history is gone.
+   * process(data, sr) → { data, offsetFn?(oldOffsetSec) → newOffsetSec, lengthFactor? }
+   */
+  async function processClip(f, label, process) {
+    const c = f.clip;
+    const buf = await bufFor(c.audioId);
+    if (!buf) { toast('That recording could not be loaded.'); return; }
+    toast(`${label}…`, 60000);
+    await new Promise((r) => setTimeout(r, 30));
+    const res = process(buf.getChannelData(0), buf.sampleRate);
+    const id = await storeAudio(res.data, buf.sampleRate);
+    const tm = new TempoMap(store.project.tempos);
+    store.mutate(() => {
+      const g = store.findClip(c.id);
+      if (!g) return;
+      const k = g.clip;
+      k.orig ||= { audioId: k.audioId, srcOffset: k.srcOffset || 0, length: k.length, loop: k.loop };
+      const off = k.srcOffset || 0;
+      k.audioId = id;
+      k.srcOffset = Math.max(0, res.offsetFn ? res.offsetFn(off) : off);
+      if (res.lengthFactor) {
+        const s0 = tm.tickToSec(k.start);
+        const secs = (tm.tickToSec(k.start + k.length) - s0) * res.lengthFactor;
+        const loopSecs = k.loop ? (tm.tickToSec(k.start + k.loop) - s0) * res.lengthFactor : 0;
+        k.length = Math.max(1, Math.round(tm.secToTick(s0 + secs) - k.start));
+        if (k.loop) k.loop = Math.max(1, Math.round(tm.secToTick(s0 + loopSecs) - k.start));
+      }
+      delete k.takes; // alternate takes belong to the original timing
+    });
+    toast(`${label} — done. Right-click → Restore original recording to undo it at any time.`, 5000);
+  }
+
+  function clipSecs(c) {
+    const tm = new TempoMap(store.project.tempos);
+    return tm.tickToSec(c.start + c.length) - tm.tickToSec(c.start);
+  }
+
+  function audioClipItems(f) {
+    const c = f.clip;
+    const items = ['-'];
+    if (c.takes?.length > 1) {
+      items.push({ label: 'Takes:', disabled: true });
+      for (const tk of c.takes) {
+        items.push({
+          label: `${tk.audioId === c.audioId ? '✓ ' : '   '}${tk.name || 'Take'}`,
+          onClick: () => store.mutate(() => { const g = store.findClip(c.id); if (g) { g.clip.audioId = tk.audioId; g.clip.srcOffset = tk.srcOffset || 0; g.clip.name = tk.name; delete g.clip.orig; } }),
+        });
+      }
+      items.push({ label: 'Tip: split the clip (Ctrl+S) and pick a different take for each piece', disabled: true }, '-');
+    }
+    items.push(
+      { label: 'Reverse', onClick: () => processClip(f, 'Reversing', (d, sr) => ({ data: reverse(d), offsetFn: (off) => d.length / sr - (off + clipSecs(c)) })) },
+      { label: 'Normalize (make it as loud as possible)', onClick: () => processClip(f, 'Normalizing', (d) => ({ data: normalizeData(d) })) },
+      { label: 'Strip silence', hint: 'split at the quiet gaps', onClick: () => stripSilence(f) },
+      { label: 'Fit to song tempo…', onClick: () => fitTempoDialog(f) },
+      { label: 'Change pitch…', hint: 'keeps the speed', onClick: () => pitchDialog(f) },
+      { label: 'Clip volume and fades…', onClick: () => clipGainDialog(f) },
+    );
+    if (c.orig) items.push({ label: 'Restore original recording', onClick: () => store.mutate(() => { const g = store.findClip(c.id); if (g?.clip.orig) { Object.assign(g.clip, g.clip.orig); if (!g.clip.orig.loop) delete g.clip.loop; delete g.clip.orig; } }) });
+    return items;
+  }
+
+  async function stripSilence(f) {
+    const c = f.clip;
+    const buf = await bufFor(c.audioId);
+    if (!buf) return;
+    const tm = new TempoMap(store.project.tempos);
+    const [a, b] = clipAudioRange(c);
+    const sr = buf.sampleRate;
+    const part = buf.getChannelData(0).subarray(Math.floor(a * sr), Math.floor(b * sr));
+    const regions = soundRegions(part, sr);
+    if (!regions.length) { toast('The whole clip is silent.'); return; }
+    if (regions.length === 1 && regions[0].start < 0.05 && regions[0].end > b - a - 0.05) { toast('No silent gaps were found in that clip.'); return; }
+    const s0 = tm.tickToSec(c.start);
+    store.mutate((p) => {
+      const t = p.tracks.find((x) => x.id === f.track.id);
+      t.clips = t.clips.filter((x) => x.id !== c.id);
+      regions.forEach((r, i) => {
+        const st = Math.round(tm.secToTick(s0 + r.start));
+        const en = Math.round(tm.secToTick(s0 + r.end));
+        const piece = { ...JSON.parse(JSON.stringify(c)), id: uid('clp'), start: st, length: Math.max(1, en - st), srcOffset: a + r.start, name: `${c.name || 'Take'} · ${i + 1}`, fadeIn: 0.005, fadeOut: 0.02 };
+        delete piece.loop; delete piece.takes;
+        t.clips.push(piece);
+      });
+    });
+    toast(`Split into ${regions.length} pieces with the silences removed.`);
+  }
+
+  async function fitTempoDialog(f) {
+    const c = f.clip;
+    const buf = await bufFor(c.audioId);
+    if (!buf) return;
+    const [a, b] = clipAudioRange(c);
+    const det = analyzeAudio(buf, a, b).tempo;
+    const songBpm = Math.round(new TempoMap(store.project.tempos).bpmAt(c.start) * 10) / 10;
+    const inp = h('input', { type: 'number', min: 30, max: 300, step: 0.1, value: det ? det.bpm : songBpm, style: { width: '90px' } });
+    const info = h('div', { class: 'muted' });
+    const upd = () => { const v = +inp.value; info.textContent = v > 0 ? `It will be ${v > songBpm ? 'sped up' : v < songBpm ? 'slowed down' : 'left'} ${v === songBpm ? 'as it is' : `to ${Math.round((songBpm / v) * 100)}% speed`} to match the song's ${songBpm} BPM, without changing its pitch.` : ''; };
+    inp.oninput = upd; upd();
+    openModal({
+      title: 'Fit to song tempo', width: '480px',
+      body: h('div', {}, h('label', { class: 'row' }, h('span', {}, 'This recording is at'), inp, h('span', {}, 'BPM')),
+        h('div', { class: 'muted', style: { margin: '6px 0' } }, det ? `Detected about ${det.bpm} BPM (could also be ${det.half} or ${det.double}).` : 'No steady beat detected — type its tempo.'),
+        info),
+      buttons: [{ label: 'Cancel' }, {
+        label: 'Stretch it', kind: 'primary',
+        onClick: () => {
+          const v = +inp.value;
+          if (!(v > 0) || Math.abs(v - songBpm) < 0.05) return;
+          const factor = v / songBpm; // > 1 = slow it down (longer)
+          processClip(f, 'Stretching to the song tempo', (d, sr) => ({ data: timeStretch(d, sr, factor), offsetFn: (off) => off * factor, lengthFactor: factor }));
+        },
+      }],
+    });
+  }
+
+  function pitchDialog(f) {
+    const inp = h('input', { type: 'number', min: -12, max: 12, step: 1, value: 2, style: { width: '70px' } });
+    openModal({
+      title: 'Change pitch', width: '420px',
+      body: h('div', {}, h('label', { class: 'row' }, h('span', {}, 'Move it by'), inp, h('span', {}, 'semitones (+ up, − down)')),
+        h('div', { class: 'muted', style: { marginTop: '6px' } }, 'The timing stays the same. Big moves (more than about 5) start to sound robotic.')),
+      buttons: [{ label: 'Cancel' }, {
+        label: 'Change pitch', kind: 'primary',
+        onClick: () => { const v = Math.round(+inp.value); if (v) processClip(f, `Shifting pitch ${v > 0 ? '+' : ''}${v}`, (d, sr) => ({ data: pitchShift(d, sr, v) })); },
+      }],
+    });
+  }
+
+  function clipGainDialog(f) {
+    const c = f.clip;
+    const val = (k, d) => (c[k] ?? d);
+    const row = (label, k, min, max, step, unit) => {
+      const out = h('span', { class: 'pval' }, `${val(k, 0)} ${unit}`);
+      const r = h('input', { type: 'range', min, max, step, value: val(k, 0), oninput: (e) => { out.textContent = `${e.target.value} ${unit}`; } });
+      r.dataset.key = k;
+      return h('div', { class: 'prow' }, h('span', { class: 'plabel' }, label), r, out);
+    };
+    const body = h('div', {}, row('Volume', 'gain', -36, 18, 0.5, 'dB'), row('Fade in', 'fadeIn', 0, Math.min(20, clipSecs(c)), 0.01, 's'), row('Fade out', 'fadeOut', 0, Math.min(20, clipSecs(c)), 0.01, 's'),
+      h('div', { class: 'muted', style: { marginTop: '6px' } }, 'You can also drag the white corners and the dB label on the clip itself.'));
+    openModal({
+      title: 'Clip volume and fades', width: '460px', body,
+      buttons: [{ label: 'Cancel' }, { label: 'Apply', kind: 'primary', onClick: () => store.mutate(() => { const g = store.findClip(c.id); if (!g) return; for (const r of body.querySelectorAll('input[type=range]')) g.clip[r.dataset.key] = +r.value; }) }],
+    });
   }
 
   async function analyzeDialog(track, clips) {
@@ -1246,7 +1436,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '1.0.0'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.1.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

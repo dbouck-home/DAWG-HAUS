@@ -519,12 +519,21 @@ export class Engine {
     src.buffer = buf;
     const g = this.ctx.createGain();
     const lvl = dbToGain(c.gain || 0);
-    // tiny fades avoid clicks at the edges
     const now = Math.max(when, this.ctx.currentTime);
     const len = Math.max(0, dur - (now - when));
+    // clip fade-in / fade-out (seconds, over the whole clip) plus tiny edge fades that avoid clicks
+    const s0 = tempo.tickToSec(startTick);
+    const cs = tempo.tickToSec(c.start), ce = tempo.tickToSec(c.start + c.length);
+    const fi = Math.max(0, c.fadeIn || 0), fo = Math.max(0, c.fadeOut || 0);
+    const env = (sec) => lvl * (fi ? Math.min(1, Math.max(0, (sec - cs) / fi)) : 1) * (fo ? Math.min(1, Math.max(0, (ce - sec) / fo)) : 1);
+    const at = (sec) => when + (sec - s0); // song seconds → audio time
+    const sNow = s0 + (now - when), sEnd = sNow + len;
     g.gain.setValueAtTime(0, now);
-    g.gain.linearRampToValueAtTime(lvl, now + 0.004);
-    g.gain.setValueAtTime(lvl, now + Math.max(0.005, len - 0.006));
+    g.gain.linearRampToValueAtTime(env(sNow + 0.004), now + 0.004);
+    for (const bp of [cs + fi, ce - fo].sort((a, b) => a - b)) {
+      if (bp > sNow + 0.004 && bp < sEnd - 0.006) g.gain.linearRampToValueAtTime(env(bp), at(bp));
+    }
+    g.gain.linearRampToValueAtTime(env(sEnd - 0.006), now + Math.max(0.005, len - 0.006));
     g.gain.linearRampToValueAtTime(0, now + len);
     src.connect(g).connect(ch.input);
     src.start(now, offset + (now - when), len);

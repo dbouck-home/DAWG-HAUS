@@ -105,6 +105,12 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.1.0 — editing recordings
+
+- Fades and clip volume: drag the white corners of a recording for fade in / fade out, drag its dB label up or down for volume (double-click either to reset), or right-click → Clip volume and fades…
+- Right-click a recording: Reverse, Normalize, Strip silence (splits it at the quiet gaps), Fit to song tempo… (detects its BPM and stretches it to the song's tempo without changing pitch), Change pitch… (keeps the timing), and Restore original recording (undoes all of those at any time)
+- Takes: recording over an existing clip keeps the earlier recordings as alternate takes — right-click to switch. To comp, split the clip (Ctrl+S) and choose a different take for each piece
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

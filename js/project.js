@@ -194,8 +194,12 @@ export function splitClip(clip, at, secAt) {
     if (!L) {
       // recorded audio: the right half starts later in the same recording
       const left = { ...clip, id: uid('clp'), length: rel };
-      const right = { ...clip, id: uid('clp'), start: clip.start + rel, length: clip.length - rel, srcOffset: (clip.srcOffset || 0) + sec(clip.start, at) };
+      const shift = sec(clip.start, at);
+      const right = { ...clip, id: uid('clp'), start: clip.start + rel, length: clip.length - rel, srcOffset: (clip.srcOffset || 0) + shift };
       delete left.loop; delete right.loop;
+      // fades stay on the outer ends; every alternate take moves along with the cut (so pieces can use different takes)
+      delete left.fadeOut; delete right.fadeIn;
+      if (clip.takes) right.takes = clip.takes.map((tk) => ({ ...tk, srcOffset: (tk.srcOffset || 0) + shift }));
       return [left, right];
     }
     // looped recording: keep the loop on the left, then the rest of the current repeat, then the remaining repeats

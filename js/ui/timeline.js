@@ -110,7 +110,10 @@ export class Timeline {
     h('div', { class: 'clip-name' }, clip.name || track.name, clip.loop && repeatCount(clip) > 1.01 ? h('span', { class: 'rep-count' }, ` ×${+repeatCount(clip).toFixed(2)}`) : null),
     h('div', { class: 'resize', 'data-resize': '1' }));
     if (track.type !== 'audio' && clip.notes.length) el.append(this.miniNotes(clip, w, color));
-    if (clip.audioId) el.append(this.waveform(clip, w, color));
+    if (clip.audioId) {
+      el.append(this.waveform(clip, w, color));
+      el.append(...this.fadeHandles(clip, w));
+    }
     // repeat seams
     const L = patternLength(clip);
     if (clip.loop && clip.length > L) {
@@ -123,6 +126,72 @@ export class Timeline {
       }, '⟳'));
     }
     return el;
+  }
+
+  /** Fade-in / fade-out corners and a clip-gain handle on recordings. */
+  fadeHandles(clip, w) {
+    const tempo = new TempoMap(this.store.project.tempos);
+    const secs = tempo.tickToSec(clip.start + clip.length) - tempo.tickToSec(clip.start);
+    const pxPerSec = w / Math.max(0.001, secs);
+    const fi = Math.min(w, (clip.fadeIn || 0) * pxPerSec), fo = Math.min(w, (clip.fadeOut || 0) * pxPerSec);
+    const H = this.laneH - 8;
+    const svg = `<svg width="${w}" height="${H}" style="position:absolute;left:0;top:0;pointer-events:none">
+      ${fi > 1 ? `<path d="M0 ${H} L${fi} 2 L0 2 Z" fill="rgba(0,0,0,0.38)"/><path d="M0 ${H} L${fi} 2" stroke="rgba(255,255,255,0.7)" stroke-width="1" fill="none"/>` : ''}
+      ${fo > 1 ? `<path d="M${w} ${H} L${w - fo} 2 L${w} 2 Z" fill="rgba(0,0,0,0.38)"/><path d="M${w - fo} 2 L${w} ${H}" stroke="rgba(255,255,255,0.7)" stroke-width="1" fill="none"/>` : ''}
+    </svg>`;
+    const overlay = h('div', { class: 'fade-overlay' });
+    overlay.innerHTML = svg;
+    const g = clip.gain || 0;
+    return [
+      overlay,
+      h('div', { class: 'fade-h', 'data-fade': 'in', style: { left: `${Math.max(0, fi - 5)}px` }, title: 'Fade in — drag right to lengthen; double-click to remove' }),
+      h('div', { class: 'fade-h', 'data-fade': 'out', style: { left: `${Math.max(0, w - fo - 5)}px` }, title: 'Fade out — drag left to lengthen; double-click to remove' }),
+      h('div', { class: 'gain-h', 'data-gain': '1', title: 'Clip volume — drag up or down; double-click to reset' }, `${g > 0 ? '+' : ''}${g.toFixed(1)} dB`),
+    ];
+  }
+
+  fadeDrag(e, clipEl, clip, which) {
+    e.stopPropagation();
+    const tempo = new TempoMap(this.store.project.tempos);
+    const secs = tempo.tickToSec(clip.start + clip.length) - tempo.tickToSec(clip.start);
+    const w = clipEl.getBoundingClientRect().width;
+    const secPerPx = secs / Math.max(1, w);
+    const start = which === 'in' ? clip.fadeIn || 0 : clip.fadeOut || 0;
+    const x0 = e.clientX;
+    e.target.setPointerCapture(e.pointerId);
+    let v = start;
+    const move = (ev) => {
+      const dx = (ev.clientX - x0) * (which === 'in' ? 1 : -1);
+      v = Math.max(0, Math.min(secs, start + dx * secPerPx));
+      e.target.style.left = `${which === 'in' ? Math.max(0, v / secPerPx - 5) : Math.max(0, w - v / secPerPx - 5)}px`;
+    };
+    const up = () => {
+      e.target.removeEventListener('pointermove', move);
+      e.target.removeEventListener('pointerup', up);
+      if (Math.abs(v - start) < 0.001) return;
+      this.store.mutate((p) => { const f = this.store.findClip(clip.id); if (f) f.clip[which === 'in' ? 'fadeIn' : 'fadeOut'] = Math.round(v * 1000) / 1000; });
+    };
+    e.target.addEventListener('pointermove', move);
+    e.target.addEventListener('pointerup', up);
+  }
+
+  gainDrag(e, clip) {
+    e.stopPropagation();
+    const y0 = e.clientY;
+    const start = clip.gain || 0;
+    let v = start;
+    e.target.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      v = Math.round(Math.max(-36, Math.min(18, start + (y0 - ev.clientY) / 4)) * 2) / 2;
+      e.target.textContent = `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
+    };
+    const up = () => {
+      e.target.removeEventListener('pointermove', move);
+      e.target.removeEventListener('pointerup', up);
+      if (v !== start) this.store.mutate(() => { const f = this.store.findClip(clip.id); if (f) f.clip.gain = v; });
+    };
+    e.target.addEventListener('pointermove', move);
+    e.target.addEventListener('pointerup', up);
   }
 
   waveform(clip, w, color) {
@@ -638,6 +707,8 @@ export class Timeline {
       if (groupDrag) { this.groupDrag(e, clip, group); return; }
 
       if (e.target.dataset.repeat) { this.repeatDrag(e, clipEl, clip, track); return; }
+      if (e.target.dataset.fade) { this.fadeDrag(e, clipEl, clip, e.target.dataset.fade); return; }
+      if (e.target.dataset.gain) { this.gainDrag(e, clip); return; }
       const resizing = !!e.target.dataset.resize;
       const startX = e.clientX;
       const m = this.meter;
@@ -699,6 +770,13 @@ export class Timeline {
     });
 
     this.rows.addEventListener('dblclick', (e) => {
+      // double-click a fade or volume handle to reset it
+      const hd = e.target.dataset;
+      if (hd?.fade || hd?.gain) {
+        const id = e.target.closest('.clip')?.dataset.clip;
+        this.store.mutate(() => { const f = this.store.findClip(id); if (!f) return; if (hd.gain) f.clip.gain = 0; else f.clip[hd.fade === 'in' ? 'fadeIn' : 'fadeOut'] = 0; });
+        return;
+      }
       const laneEl = e.target.closest('.lane');
       const clipEl = e.target.closest('.clip');
       if (clipEl) { this.onOpenClip?.(clipEl.dataset.clip); return; }
