@@ -9,7 +9,9 @@ import { Dock, InstrumentPanel, OnscreenKeyboard } from './ui/dock.js';
 import { BeatEditor } from './ui/drumeditor.js';
 import { FxPanel } from './ui/fxpanel.js';
 import { buildMidiFile, midiTrackCount } from './midifile.js';
-import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick } from './export.js';
+import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick, peakOf } from './export.js';
+import { integratedLufs, applyGain, limit } from './loudness.js';
+import { makeZip } from './zip.js';
 import { KITS, getKit, kitFor } from './audio/drums.js';
 import { audition, stopAudition } from './audio/audition.js';
 import { searchBox } from './ui/dock.js';
@@ -42,7 +44,11 @@ async function boot() {
     onShowFx: (id) => { store.setUI({ selectedTrackId: id }); fxPanel.target = 'track'; dock.show('effects'); },
     onShowInstrument: (id) => { store.setUI({ selectedTrackId: id }); dock.show('instrument'); },
   });
-  const mixer = new Mixer({ store, engine });
+  const mixer = new Mixer({
+    store, engine,
+    onBusFx: (busId) => { fxPanel.target = `bus:${busId}`; dock.show('effects'); fxPanel.render(); },
+    onPump: (id) => pumpDialog(id),
+  });
   const pianoRoll = new PianoRoll({ store, engine, root: $('pr-root') });
   const beatEditor = new BeatEditor({ store, engine, root: $('beat-root') });
   let editorMode = 'piano'; // 'piano' | 'beat'
@@ -539,7 +545,13 @@ async function boot() {
       hasLoop ? h('option', { value: 'loop' }, 'Loop region only') : null);
     const srSel = h('select', {}, h('option', { value: '44100', selected: true }, '44.1 kHz'), h('option', { value: '48000' }, '48 kHz'));
     const tailIn = h('input', { type: 'number', min: 0, max: 15, step: 0.5, value: 2 });
-    const normChk = h('input', { type: 'checkbox', checked: true });
+    const loudSel = h('select', {},
+      h('option', { value: 'peak', selected: true }, 'Normalize — as loud as possible without clipping'),
+      h('option', { value: '-14' }, 'Streaming loudness (−14 LUFS: Spotify, YouTube)'),
+      h('option', { value: '-11' }, 'Loud (−11 LUFS)'),
+      h('option', { value: '-9' }, 'Very loud (−9 LUFS: club / EDM)'),
+      h('option', { value: 'none' }, 'Leave the level as it is'));
+    const stemChk = h('input', { type: 'checkbox', checked: false });
     const nameIn = h('input', { type: 'text', value: (p.name || 'song').replace(/[^\w\- ]+/g, '').trim() || 'song' });
     const bar = h('div', { class: 'xbar' }, h('i'));
     const status = h('div', { class: 'hint' }, `Renders every track with its instruments, effects, automation and tempo changes. Length: ${formatTime(new TempoMap(p.tempos).tickToSec(songEndTick(p)))}.`);
@@ -552,7 +564,8 @@ async function boot() {
         h('label', { class: 'row' }, h('span', {}, 'What to export'), rangeSel),
         h('label', { class: 'row' }, h('span', {}, 'Sample rate'), srSel),
         h('label', { class: 'row' }, h('span', {}, 'Ending tail (s)'), tailIn),
-        h('label', { class: 'row' }, h('span', {}, 'Normalize'), h('span', { class: 'chk' }, normChk, ' make it as loud as possible without clipping')),
+        h('label', { class: 'row' }, h('span', {}, 'Loudness'), loudSel),
+        h('label', { class: 'row' }, h('span', {}, 'Stems'), h('span', { class: 'chk' }, stemChk, ' one file per track, plus the full mix, in a .zip (WAV/MP3 only)')),
         silent.length ? h('div', { class: 'hint warn' }, `⚠ ${silent.length} track${silent.length === 1 ? ' is' : 's are'} muted or soloed out and won't be heard: ${silent.map((t) => t.name).join(', ')}.`) : null,
         silent.length ? h('label', { class: 'row' }, h('span', {}, ''), h('span', { class: 'chk' }, allChk, ' include them anyway (ignore mute and solo)')) : null,
         bar, status),
@@ -575,22 +588,60 @@ async function boot() {
             }
             const proj = JSON.parse(JSON.stringify(store.project));
             if (allChk.checked) proj.tracks.forEach((t) => { t.mute = false; t.solo = false; });
+            const base = nameIn.value.trim() || 'song';
+            const opts = { range: rangeSel.value, sampleRate: +srSel.value, tail: Math.max(0, +tailIn.value || 0) };
+            // loudness: one gain for the whole mix, so stems stay in balance with it
+            const finish = (buf, gain) => {
+              if (gain != null) { applyGain(buf, gain); if (loudSel.value !== 'peak') limit(buf, -1); }
+            };
+            const encode = async (buf, onP) => (kind === 'wav' ? encodeWav(buf, +q) : encodeMp3(buf, +q, onP));
+            const gainFor = (buf) => {
+              const v = loudSel.value;
+              if (v === 'none') return null;
+              if (v === 'peak') { const pk = peakOf(buf); return pk > 0 ? 0.891 / pk : 1; }
+              const lu = integratedLufs(buf);
+              return Number.isFinite(lu) ? Math.pow(10, (+v - lu) / 20) : 1;
+            };
             (async () => {
               try {
                 engine.stop();
                 setP(0, 'Rendering the song…');
-                const buf = await renderSong(proj, engine, {
-                  range: rangeSel.value, sampleRate: +srSel.value, tail: Math.max(0, +tailIn.value || 0),
-                  onProgress: (f) => setP(kind === 'mp3' ? f * 0.6 : f * 0.95, `Rendering… ${Math.round(f * 100)}%`),
-                });
+                const stems = stemChk.checked;
+                const steps = stems ? proj.tracks.filter((t) => !t.mute && !(proj.tracks.some((x) => x.solo) && !t.solo)).length + 1 : 1;
+                const buf = await renderSong(proj, engine, { ...opts, onProgress: (f) => setP(stems ? f / steps * 0.9 : kind === 'mp3' ? f * 0.6 : f * 0.95, `Rendering the mix… ${Math.round(f * 100)}%`) });
                 if (buf.failed?.length) toast(`Some instruments couldn't load and are missing from the export: ${buf.failed.join(', ')}. Play the song once while online, then export again.`, 10000);
-                if (normChk.checked) normalize(buf);
-                let blob;
-                if (kind === 'wav') { setP(0.97, 'Writing the WAV file…'); blob = encodeWav(buf, +q); }
-                else blob = await encodeMp3(buf, +q, (f) => setP(0.6 + f * 0.4, `Encoding MP3… ${Math.round(f * 100)}%`));
-                const fname = `${nameIn.value.trim() || 'song'}.${kind}`;
-                download(blob, fname);
-                setP(1, `Done — saved ${fname} (${(blob.size / 1048576).toFixed(1)} MB, ${formatTime(buf.duration)}). Check your Downloads folder.`);
+                const gain = gainFor(buf);
+                finish(buf, gain);
+                const lufs = integratedLufs(buf);
+                const loudMsg = Number.isFinite(lufs) ? ` Loudness: ${lufs.toFixed(1)} LUFS, peak ${(20 * Math.log10(peakOf(buf) || 1e-9)).toFixed(1)} dB.` : '';
+                if (!stems) {
+                  const blob = await encode(buf, (f) => setP(0.6 + f * 0.4, `Encoding MP3… ${Math.round(f * 100)}%`));
+                  const fname = `${base}.${kind}`;
+                  download(blob, fname);
+                  setP(1, `Done — saved ${fname} (${(blob.size / 1048576).toFixed(1)} MB, ${formatTime(buf.duration)}).${loudMsg} Check your Downloads folder.`);
+                } else {
+                  const files = [{ name: `${base} - Full Mix.${kind}`, data: new Uint8Array(await (await encode(buf, () => {})).arrayBuffer()) }];
+                  const anySolo = proj.tracks.some((t) => t.solo);
+                  const live = proj.tracks.filter((t) => !t.mute && !(anySolo && !t.solo));
+                  const used = new Set();
+                  for (let i = 0; i < live.length; i++) {
+                    const t = live[i];
+                    const solo = JSON.parse(JSON.stringify(proj));
+                    // this track alone (its sends to the shared reverb/delay stay, so the stem keeps its space)
+                    solo.tracks.forEach((x) => { x.solo = x.id === t.id; x.mute = false; });
+                    setP((i + 1) / steps * 0.9, `Rendering stem ${i + 1} of ${live.length}: ${t.name}…`);
+                    const sb = await renderSong(solo, engine, opts);
+                    if (gain != null) applyGain(sb, gain);
+                    let nm = `${String(i + 1).padStart(2, '0')} ${t.name}`.replace(/[\\/:*?"<>|]+/g, '-');
+                    while (used.has(nm)) nm += '+';
+                    used.add(nm);
+                    files.push({ name: `${nm}.${kind}`, data: new Uint8Array(await (await encode(sb, () => {})).arrayBuffer()) });
+                  }
+                  setP(0.97, 'Packing the zip…');
+                  const blob = makeZip(files);
+                  download(blob, `${base} - stems.zip`);
+                  setP(1, `Done — saved ${base} - stems.zip: the full mix and ${live.length} stem${live.length === 1 ? '' : 's'} (${(blob.size / 1048576).toFixed(1)} MB).${loudMsg} The stems line up from the same start, so drop them all at bar 1 in another app.`);
+                }
               } catch (e) {
                 console.error(e);
                 setP(0, `Export failed: ${e.message}`);
@@ -1152,6 +1203,50 @@ async function boot() {
     });
   }
 
+  /** Sidechain "pumping": this track dips every time another track plays a note (kick only for drums). */
+  function pumpDialog(trackId) {
+    const t = store.project.tracks.find((x) => x.id === trackId);
+    if (!t) return;
+    const others = store.project.tracks.filter((x) => x.id !== trackId && x.type !== 'audio');
+    if (!others.length) { toast('Add a drum or instrument track first — the pump follows its notes.'); return; }
+    const d = { source: '', depth: 9, release: 0.22, trigger: 'kick', ...(t.duck || {}) };
+    const drums = others.find((x) => x.type === 'drums');
+    const srcSel = h('select', {},
+      h('option', { value: '' }, '— off —'),
+      ...others.map((x) => h('option', { value: x.id, selected: x.id === (d.source || (t.duck ? '' : drums?.id)) }, x.name)));
+    const trigSel = h('select', {},
+      h('option', { value: 'kick', selected: d.trigger !== 'all' }, 'Kick drum only (drum tracks)'),
+      h('option', { value: 'all', selected: d.trigger === 'all' }, 'Every note'));
+    const depthLab = h('span', {}, `${d.depth} dB`);
+    const depth = h('input', { type: 'range', min: 2, max: 30, step: 1, value: d.depth, oninput: (e) => { depthLab.textContent = `${e.target.value} dB`; } });
+    const relLab = h('span', {}, `${Math.round(d.release * 1000)} ms`);
+    const rel = h('input', { type: 'range', min: 0.05, max: 0.8, step: 0.01, value: d.release, oninput: (e) => { relLab.textContent = `${Math.round(e.target.value * 1000)} ms`; } });
+    openModal({
+      title: `Sidechain pump — ${t.name}`,
+      body: h('div', {},
+        h('div', { class: 'hint' }, 'The classic EDM / pop "breathing" sound: this track ducks down each time the source hits, then swells back up. Great on pads, bass and chords, keyed from the kick.'),
+        h('label', { class: 'row' }, h('span', {}, 'Duck when'), srcSel),
+        h('label', { class: 'row' }, h('span', {}, 'Triggered by'), trigSel),
+        h('label', { class: 'row' }, h('span', {}, 'How much'), depth, depthLab),
+        h('label', { class: 'row' }, h('span', {}, 'Swell back'), rel, relLab),
+        h('div', { class: 'hint' }, 'Longer "swell back" = a slower, more obvious pump. Around 200–300 ms at 120 BPM sounds classic.')),
+      buttons: [
+        { label: 'Cancel' },
+        {
+          label: 'Apply', kind: 'primary',
+          onClick: () => {
+            store.mutate((p) => {
+              const x = p.tracks.find((y) => y.id === trackId);
+              if (!srcSel.value) delete x.duck;
+              else x.duck = { source: srcSel.value, depth: +depth.value, release: +rel.value, trigger: trigSel.value };
+            });
+            if (srcSel.value) toast(`${t.name} now pumps with ${store.project.tracks.find((y) => y.id === srcSel.value)?.name}. Press play to hear it.`);
+          },
+        },
+      ],
+    });
+  }
+
   function clipGainDialog(f) {
     const c = f.clip;
     const val = (k, d) => (c[k] ?? d);
@@ -1302,6 +1397,7 @@ async function boot() {
       { label: clipboard?.kind === 'tracks' ? `Paste ${clipboard.tracks.length > 1 ? `${clipboard.tracks.length} tracks` : 'track'}` : 'Paste track', hint: 'Ctrl+V', disabled: clipboard?.kind !== 'tracks', onClick: () => paste() },
       { label: n > 1 ? `Duplicate ${n} tracks` : 'Duplicate track', onClick: () => { store.ui.focus = 'track'; copySelection(); paste(); } },
       '-',
+      { label: 'Sidechain pump…', hint: 'duck when the kick hits', onClick: () => pumpDialog(tracks[0].id) },
       { label: 'Find tempo & key…', hint: n > 1 ? 'first selected track' : '', disabled: !tracks[0]?.clips.length, onClick: () => analyzeDialog(tracks[0], tracks[0].clips) },
       ...(tracks[0]?.type === 'audio' ? [{ label: 'Make MIDI drum track…', hint: 'from the recorded drums', disabled: !tracks[0].clips.some((c) => c.audioId), onClick: () => drumsToMidiDialog(tracks[0], tracks[0].clips.filter((c) => c.audioId)) }] : []),
       '-',
@@ -1436,7 +1532,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '1.1.0'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.2.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

@@ -81,18 +81,27 @@ class Channel {
     this.ctx = ctx;
     this.input = ctx.createGain();
     this.fader = ctx.createGain(); // volume (automatable)
+    this.duck = ctx.createGain(); // sidechain pumping
     this.muteGain = ctx.createGain(); // mute / solo
     this.panner = ctx.createStereoPanner();
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 512;
     this.fx = new FxChain(ctx, this.input, this.fader);
-    this.fader.connect(this.muteGain).connect(this.panner).connect(this.analyser).connect(dest);
+    this.fader.connect(this.duck).connect(this.muteGain).connect(this.panner).connect(this.analyser).connect(dest);
+    this.sends = new Map(); // bus id → GainNode (post-fader sends)
     this.instrument = null;
     this.presetId = null;
     this.meterBuf = new Float32Array(this.analyser.fftSize);
   }
 
   setGain(g) { this.fader.gain.setTargetAtTime(g, this.ctx.currentTime, 0.015); }
+
+  /** Send some of this channel (after its fader and mute) to a bus. */
+  setSend(busId, busInput, level) {
+    let g = this.sends.get(busId);
+    if (!g && level > 0) { g = this.ctx.createGain(); g.gain.value = 0; this.muteGain.connect(g).connect(busInput); this.sends.set(busId, g); }
+    if (g) g.gain.setTargetAtTime(level, this.ctx.currentTime, 0.015);
+  }
   setMute(m) { this.muteGain.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.01); }
   setPan(p) { this.panner.pan.setTargetAtTime(p, this.ctx.currentTime, 0.015); }
 
@@ -181,8 +190,18 @@ export class Engine {
     this.masterAnalyser = ctx.createAnalyser();
     this.masterAnalyser.fftSize = 512;
     this.masterBuf = new Float32Array(512);
-    this.masterFx = new FxChain(ctx, this.master, this.limiter);
+    this.boost = ctx.createGain(); // "Loudness" push into the limiter
+    this.masterFx = new FxChain(ctx, this.master, this.boost);
+    this.boost.connect(this.limiter);
     this.limiter.connect(this.masterAnalyser).connect(ctx.destination);
+    // loudness meter: K-weighting (as in the LUFS standard) feeding a long analyser window
+    const kShelf = ctx.createBiquadFilter(); kShelf.type = 'highshelf'; kShelf.frequency.value = 1500; kShelf.gain.value = 4;
+    const kHp = ctx.createBiquadFilter(); kHp.type = 'highpass'; kHp.frequency.value = 38; kHp.Q.value = 0.5;
+    this.lufsAnalyser = ctx.createAnalyser();
+    this.lufsAnalyser.fftSize = 16384;
+    this.lufsBuf = new Float32Array(16384);
+    this.limiter.connect(kShelf).connect(kHp).connect(this.lufsAnalyser);
+    this.buses = new Map();
     this.clickGain = ctx.createGain();
     this.clickGain.connect(ctx.destination);
     this.workletsReady = loadWorklets(ctx).then(() => {
@@ -272,9 +291,26 @@ export class Engine {
       }
     }
     this.masterFx.sync(p.masterFx || []);
+    // shared effect buses and every track's sends to them
+    const busIds = new Set((p.buses || []).map((b) => b.id));
+    for (const [id, bch] of this.buses) if (!busIds.has(id)) { bch.dispose(); this.buses.delete(id); }
+    for (const b of p.buses || []) {
+      let bch = this.buses.get(b.id);
+      if (!bch) { bch = new Channel(this.ctx, this.master); this.buses.set(b.id, bch); }
+      bch.fx.sync(b.fx || []);
+      bch.setGain(dbToGain(b.volume || 0));
+      bch.setMute(!!b.mute);
+    }
+    for (const t of p.tracks) {
+      const ch = this.channels.get(t.id);
+      if (!ch) continue;
+      for (const [busId, bch] of this.buses) ch.setSend(busId, bch.input, t.sends?.[busId] || 0);
+    }
+    this.boost.gain.setTargetAtTime(dbToGain(p.masterBoost || 0), this.ctx.currentTime, 0.02);
     const tempo = new TempoMap(p.tempos);
     const bpm = tempo.bpmAt(this.playing ? this.currentTick() : this.positionTick);
     for (const ch of this.channels.values()) ch.fx.tempo(bpm, this.ctx.currentTime);
+    for (const ch of this.buses.values()) ch.fx.tempo(bpm, this.ctx.currentTime);
     this.masterFx.tempo(bpm, this.ctx.currentTime);
     this.master.gain.setTargetAtTime(dbToGain(p.masterVolume), this.ctx.currentTime, 0.015);
     this.clickGain.gain.value = p.metronome.volume;
@@ -344,7 +380,11 @@ export class Engine {
     this.finishRecording(t);
     this.playing = false;
     clearInterval(this.timer);
-    for (const ch of this.channels.values()) ch.instrument?.allNotesOff();
+    for (const ch of this.channels.values()) {
+      ch.instrument?.allNotesOff();
+      ch.duck.gain.cancelScheduledValues(0);
+      ch.duck.gain.setValueAtTime(1, this.ctx.currentTime);
+    }
     this.stopSources();
     this.positionTick = Math.max(0, Math.round(t));
     this.releaseAutomation();
@@ -440,6 +480,7 @@ export class Engine {
   scheduleRange(from, to, anchor, meter, tempo, p, cutTick) {
     const time = (tick) => this.timeOfTick(tick, anchor, tempo);
     const fresh = this.autoFresh;
+    const duckers = p.tracks.filter((x) => x.duck?.source && !x.duck.off);
     for (const t of p.tracks) {
       if (t.type === 'audio') { this.scheduleAudio(t, from, to, time, tempo, cutTick, fresh); continue; }
       const ch = this.channels.get(t.id);
@@ -469,6 +510,13 @@ export class Engine {
             const off = Math.min(on + n.d, repEnd, cutTick);
             this.tuning.cents = hzToCents(tuningHzAt(p, on));
             ch.instrument.noteOn(n.p, n.v, time(on));
+            for (const tgt of duckers) {
+              const d = tgt.duck;
+              if (d.source !== t.id) continue;
+              if (t.type === 'drums' && d.trigger !== 'all' && n.p !== 35 && n.p !== 36) continue; // kicks only
+              const tch = this.channels.get(tgt.id);
+              if (tch) this.duckAt(tch, time(on), d);
+            }
             ch.instrument.noteOff(n.p, time(Math.max(on + 1, off)));
             if (n.b?.length) this.scheduleNoteBend(ch.instrument, n, time(on), time(on + n.d), time(Math.max(on + 1, off)));
           }
@@ -856,6 +904,7 @@ export class Engine {
     if (p.tempos.length > 1 || fresh) {
       const bpm = tempo.bpmAt(from);
       for (const ch of this.channels.values()) ch.fx.tempo(bpm, tFrom);
+      for (const ch of this.buses.values()) ch.fx.tempo(bpm, tFrom);
       this.masterFx.tempo(bpm, tFrom);
     }
   }
@@ -1058,7 +1107,26 @@ export class Engine {
 
   // ---------- meters ----------
 
-  trackPeak(id) { return this.channels.get(id)?.peak() || 0; }
+  trackPeak(id) { return (this.channels.get(id) || this.buses?.get(id))?.peak() || 0; }
+
+  /** Short-term loudness of the master in LUFS (about the last 0.35 s). */
+  masterLufs() {
+    if (!this.lufsAnalyser) return -Infinity;
+    this.lufsAnalyser.getFloatTimeDomainData(this.lufsBuf);
+    let ms = 0;
+    for (const v of this.lufsBuf) ms += v * v;
+    ms /= this.lufsBuf.length;
+    return ms > 1e-10 ? -0.691 + 10 * Math.log10(ms) : -Infinity;
+  }
+
+  /** Pump: dip a channel's level when its sidechain source hits, then let it swell back. */
+  duckAt(ch, time, d) {
+    const g = ch.duck.gain;
+    const floor = dbToGain(-(d.depth ?? 9));
+    const rel = d.release ?? 0.22;
+    g.setTargetAtTime(floor, time, 0.004);
+    g.setTargetAtTime(1, time + 0.02, rel / 3);
+  }
 
   masterPeak() {
     if (!this.masterAnalyser) return 0;

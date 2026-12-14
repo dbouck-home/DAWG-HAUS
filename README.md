@@ -105,6 +105,13 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.2.0 — mixing tools
+- **Shared Reverb and Delay buses.** Every song has a Reverb bus and a Delay bus. In the Mixer, each track has **Rev** and **Del** send sliders: turn them up to put that track in the shared space. Edit the bus effects with the bus's **FX…** button (or the bus tabs in Effects).
+- **Sidechain pump.** Mixer → **Pump…** (or right-click a track → Sidechain pump…). Pick the track to follow (usually the drums: kick only), how deep, and how fast it swells back.
+- **Loudness.** The Master strip has a **Loudness** push (drives the mix into the limiter without clipping) and a live **LUFS** meter. Streaming sites play songs at about −14 LUFS.
+- **Export loudness targets:** Normalize, −14 LUFS (streaming), −11, −9 (club) or leave as is. Export shows the final LUFS and peak.
+- **Stem export.** Tick **Stems** in Export to get a .zip with the full mix plus one file per track, all starting at bar 1.
+
 ## New in 1.1.0 — editing recordings
 
 - Fades and clip volume: drag the white corners of a recording for fade in / fade out, drag its dB label up or down for volume (double-click either to reset), or right-click → Clip volume and fades…

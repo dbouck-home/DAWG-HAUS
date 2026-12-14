@@ -88,8 +88,18 @@ export function newProject(name = 'Untitled Song') {
     lengthBars: 64,
     tracks: [],
     masterFx: [],
+    masterBoost: 0, // dB pushed into the master limiter (louder without clipping)
+    buses: defaultBuses(),
   };
   return p;
+}
+
+/** Shared effect returns: tracks send some of their sound here (Mixer → Rev / Dly). */
+export function defaultBuses() {
+  return [
+    { id: 'bus-rev', name: 'Reverb', volume: 0, fx: [{ id: 'fx-busrev', type: 'reverb', on: true, params: { ...fxDefaults('reverb'), mix: 1, size: 2.6 } }] },
+    { id: 'bus-dly', name: 'Delay', volume: 0, fx: [{ id: 'fx-busdly', type: 'delay', on: true, params: { ...fxDefaults('delay'), mix: 1 } }] },
+  ];
 }
 
 /** A small demo song so there is something to hear on first launch. */
@@ -145,6 +155,7 @@ export function migrateProject(p) {
   out.version = PROJECT_VERSION;
   out.loop = { ...d.loop, ...(p.loop || {}) };
   out.metronome = { ...d.metronome, ...(p.metronome || {}) };
+  if (!Array.isArray(p.buses)) out.buses = defaultBuses();
   out.tracks = (p.tracks || []).map((t) => ({ ...newTrack(t.type, t.instrument?.preset || t.drums?.kit), ...t }));
   if (!out.id) out.id = uid('prj');
   applyAutoLabels(out);

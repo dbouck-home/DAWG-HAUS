@@ -23,11 +23,16 @@ export class FxPanel {
     this.store = store;
     this.root = root;
     this.onAutomate = onAutomate;
-    this.target = 'track'; // 'track' | 'master'
+    this.target = 'track'; // 'track' | 'master' | 'bus:<id>'
   }
 
   list(p = this.store.project) {
     if (this.target === 'master') return p.masterFx || (p.masterFx = []);
+    if (this.target.startsWith('bus:')) {
+      const b = (p.buses || []).find((x) => x.id === this.target.slice(4));
+      if (!b) { this.target = 'track'; return this.list(p); }
+      return b.fx || (b.fx = []);
+    }
     const t = p.tracks.find((x) => x.id === this.store.ui.selectedTrackId);
     if (!t) return null;
     if (!t.fx) t.fx = [];
@@ -45,6 +50,7 @@ export class FxPanel {
     const tabs = h('div', { class: 'pgroup' },
       h('button', { class: `pbtn ${this.target === 'track' ? 'active' : ''}`, onclick: () => { this.target = 'track'; this.render(); } },
         t ? h('span', {}, h('span', { class: 'dot', style: { background: colorForTrack(t) } }), t.name) : 'Track'),
+      ...(this.store.project.buses || []).map((b) => h('button', { class: `pbtn ${this.target === `bus:${b.id}` ? 'active' : ''}`, title: 'Shared effect bus — tracks send to it from the Mixer', onclick: () => { this.target = `bus:${b.id}`; this.render(); } }, `${b.name} bus`)),
       h('button', { class: `pbtn ${this.target === 'master' ? 'active' : ''}`, onclick: () => { this.target = 'master'; this.render(); } }, 'Master'));
     const addSel = h('select', {
       class: 'add-fx',
@@ -60,7 +66,7 @@ export class FxPanel {
     if (!list) { this.root.append(h('div', { class: 'pane-empty' }, 'Select a track to add effects.')); return; }
     const chain = h('div', { class: 'fx-chain' });
     if (!list.length) {
-      chain.append(h('div', { class: 'pane-empty' }, `No effects yet. Use “+ Add effect” — they run left to right, in order. ${this.target === 'master' ? 'Master effects apply to the whole song.' : ''}`));
+      chain.append(h('div', { class: 'pane-empty' }, `No effects yet. Use “+ Add effect” — they run left to right, in order. ${this.target === 'master' ? 'Master effects apply to the whole song.' : this.target.startsWith('bus:') ? 'This bus is shared: every track that sends to it (Mixer → send knobs) goes through these effects. Keep their mix at 100% wet.' : ''}`));
     }
     list.forEach((fx, i) => chain.append(this.card(fx, i, list.length, t)));
     this.root.append(chain);

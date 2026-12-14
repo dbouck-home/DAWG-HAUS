@@ -262,6 +262,11 @@ export class TrackHeaders {
   }
 
   updateMeters() {
+    if (this.lufsEl) {
+      const l = this.engine.masterLufs?.() ?? -Infinity;
+      this.lufsEl.textContent = Number.isFinite(l) && l > -60 ? `${l.toFixed(1)} LUFS` : '— LUFS';
+      this.lufsEl.classList.toggle('hot', l > -8);
+    }
     for (const [id, el] of this.meters) {
       const pk = this.engine.trackPeak(id);
       el.style.height = `${Math.min(100, Math.sqrt(pk) * 100)}%`;
@@ -270,9 +275,11 @@ export class TrackHeaders {
 }
 
 export class Mixer {
-  constructor({ store, engine }) {
+  constructor({ store, engine, onBusFx, onPump }) {
     this.store = store;
     this.engine = engine;
+    this.onBusFx = onBusFx;
+    this.onPump = onPump;
     this.el = document.getElementById('mixer-strips');
     this.meters = new Map();
   }
@@ -292,17 +299,39 @@ export class Mixer {
         track: t,
       }));
     }
+    for (const b of project.buses || []) {
+      this.el.append(this.strip({ id: b.id, name: `${b.name} bus`, color: '#5b6b7c', volume: b.volume || 0, bus: b }));
+    }
     this.el.append(this.strip({ id: 'master', name: 'Master', color: CATEGORY_COLORS.Brass, volume: project.masterVolume, master: true }));
   }
 
-  strip({ id, name, color, volume, pan, selected, master, track }) {
+  /** A little "send" slider: how much of this track goes to a shared reverb/delay bus. */
+  sendRow(track, bus) {
+    const v = track.sends?.[bus.id] || 0;
+    const lab = h('span', { class: 'sendv' }, `${Math.round(v * 100)}`);
+    return h('label', { class: 'send', title: `Send to the ${bus.name} bus — 0 = dry, 100 = lots of ${bus.name.toLowerCase()} (double-click for none)` },
+      h('span', { class: 'sendn' }, bus.name.slice(0, 3)),
+      h('input', {
+        type: 'range', min: 0, max: 1, step: 0.01, value: v,
+        oninput: (e) => {
+          const x = +e.target.value; lab.textContent = `${Math.round(x * 100)}`;
+          this.store.mutate((p) => { const t = p.tracks.find((y) => y.id === track.id); t.sends = { ...(t.sends || {}), [bus.id]: x }; }, { merge: `send:${track.id}:${bus.id}`, silent: true });
+        },
+        onchange: () => this.store.emit('project'),
+        ondblclick: () => this.store.mutate((p) => { const t = p.tracks.find((y) => y.id === track.id); t.sends = { ...(t.sends || {}), [bus.id]: 0 }; }),
+      }), lab);
+  }
+
+  strip({ id, name, color, volume, pan, selected, master, track, bus }) {
     const meter = h('i');
     this.meters.set(id, meter);
     const db = h('div', { class: 'db' }, fmtDb(volume));
     const setVol = (v) => {
       db.textContent = fmtDb(v);
       this.store.mutate((p) => {
-        if (master) p.masterVolume = v; else p.tracks.find((x) => x.id === id).volume = v;
+        if (master) p.masterVolume = v;
+        else if (bus) p.buses.find((x) => x.id === id).volume = v;
+        else p.tracks.find((x) => x.id === id).volume = v;
       }, { merge: `vol:${id}`, silent: true });
     };
     const fader = h('input', {
@@ -316,7 +345,25 @@ export class Mixer {
       h('div', { class: 'fader-wrap' }, fader, h('div', { class: 'vmeter' }, meter)),
       db,
     ];
-    if (!master) {
+    if (bus) {
+      kids.push(h('div', { class: 'btns' },
+        h('button', { class: `sb m ${bus.mute ? 'active' : ''}`, title: 'Mute this bus', onclick: () => this.store.mutate((p) => { const x = p.buses.find((y) => y.id === id); x.mute = !x.mute; }) }, 'M')),
+      h('button', { class: 'sb wide', title: 'Edit the effects on this shared bus', onclick: () => this.onBusFx?.(id) }, 'FX…'));
+    } else if (master) {
+      const lufs = h('div', { class: 'lufs', title: 'Short-term loudness of the mix. Streaming services play songs at about −14 LUFS.' }, '— LUFS');
+      this.lufsEl = lufs;
+      const boostLab = h('div', { class: 'plabel' }, `Loudness +${(this.store.project.masterBoost || 0).toFixed(1)} dB`);
+      kids.push(h('input', {
+        class: 'pan', type: 'range', min: 0, max: 12, step: 0.5, value: this.store.project.masterBoost || 0,
+        title: 'Push the whole mix into the limiter: louder, without clipping (too much squashes the punch). Double-click for 0.',
+        oninput: (e) => {
+          const v = +e.target.value; boostLab.textContent = `Loudness +${v.toFixed(1)} dB`;
+          this.store.mutate((p) => { p.masterBoost = v; }, { merge: 'boost', silent: true });
+        },
+        onchange: () => this.store.emit('project'),
+        ondblclick: () => this.store.mutate((p) => { p.masterBoost = 0; }),
+      }), boostLab, lufs);
+    } else {
       const plabel = h('div', { class: 'plabel' }, `Pan ${fmtPan(pan)}`);
       kids.push(h('input', {
         class: 'pan', type: 'range', min: -1, max: 1, step: 0.01, value: pan, title: 'Pan (double-click to center)',
@@ -330,11 +377,18 @@ export class Mixer {
       kids.push(h('div', { class: 'btns' },
         h('button', { class: `sb m ${track.mute ? 'active' : ''}`, onclick: () => this.store.mutate((p) => { const x = p.tracks.find((y) => y.id === id); x.mute = !x.mute; }) }, 'M'),
         h('button', { class: `sb s ${track.solo ? 'active' : ''}`, onclick: () => this.store.mutate((p) => { const x = p.tracks.find((y) => y.id === id); x.solo = !x.solo; }) }, 'S')));
+      for (const b of this.store.project.buses || []) kids.push(this.sendRow(track, b));
+      const src = track.duck?.source && this.store.project.tracks.find((x) => x.id === track.duck.source);
+      kids.push(h('button', {
+        class: `sb wide ${src && !track.duck.off ? 'active' : ''}`,
+        title: src ? `Pumps (ducks) whenever ${src.name} hits. Click to change.` : 'Sidechain pump: duck this track every time another track (like the kick) hits',
+        onclick: () => this.onPump?.(id),
+      }, src && !track.duck.off ? `Pump ← ${src.name}` : 'Pump…'));
     }
     return h('div', {
-      class: `strip ${master ? 'master' : ''} ${selected ? 'selected' : ''}`,
+      class: `strip ${master ? 'master' : ''} ${bus ? 'bus' : ''} ${selected ? 'selected' : ''}`,
       'data-track': id,
-      onpointerdown: () => { if (!master && this.store.ui.selectedTrackId !== id) this.store.setUI({ selectedTrackId: id }); },
+      onpointerdown: () => { if (!master && !bus && this.store.ui.selectedTrackId !== id) this.store.setUI({ selectedTrackId: id }); },
     }, ...kids);
   }
 
@@ -344,6 +398,11 @@ export class Mixer {
   }
 
   updateMeters() {
+    if (this.lufsEl) {
+      const l = this.engine.masterLufs?.() ?? -Infinity;
+      this.lufsEl.textContent = Number.isFinite(l) && l > -60 ? `${l.toFixed(1)} LUFS` : '— LUFS';
+      this.lufsEl.classList.toggle('hot', l > -8);
+    }
     for (const [id, el] of this.meters) {
       const pk = id === 'master' ? this.engine.masterPeak() : this.engine.trackPeak(id);
       el.style.height = `${Math.min(100, Math.sqrt(pk) * 100)}%`;
