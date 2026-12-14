@@ -494,3 +494,5 @@ button { cursor: pointer; }
 .pick-search-wrap { position: sticky; top: 0; z-index: 2; background: var(--panel, #10161c); padding: 0 0 8px; grid-column: 1 / -1; }
 .pick-search { width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 6px; border: 1px solid #2c3a48; background: #0c1218; color: #dfe7ef; font-size: 13px; }
 .pick-search:focus { outline: none; border-color: var(--accent, #7bafd4); }
+
+#btn-play.playing { color: var(--accent, #7bafd4); }

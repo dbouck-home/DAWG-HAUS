@@ -313,6 +313,7 @@ export const PRESETS = [
   // ---- sound effects: each key is a different effect (see fxsynth.js) ----
   { id: 'fx-whoosh', name: 'Whoosh Effects', category: 'Effects', kind: 'fx', fx: 'whoosh', gain: 0.9, cutoff: 18000, release: 0.5 },
   { id: 'fx-dj', name: 'DJ Scratch Effects', category: 'Effects', kind: 'fx', fx: 'dj', gain: 0.85, cutoff: 18000, release: 0.3 },
+  { id: 'fx-lofi', name: 'Lo-Fi Effects', category: 'Effects', kind: 'fx', fx: 'lofi', gain: 0.75, cutoff: 9000, release: 1.2, attack: 0.6 },
   { id: 'fx-rain', name: 'Rain Effects', category: 'Effects', kind: 'fx', fx: 'rain', gain: 0.8, cutoff: 18000, release: 1.5, attack: 0.8 },
 
   // ---- jazz-fusion vamp lead ----

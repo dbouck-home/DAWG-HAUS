@@ -63,7 +63,7 @@ export async function audition(engine, what) {
     return finish(ctx, t0 + 2.6, token);
   }
   if (pr.kind === 'fx') {
-    const keys = pr.fx === 'rain' ? [[61, 0, 2.2], [65, 1.6, 0]] : pr.fx === 'dj' ? [[61, 0, 0], [64, 1.1, 0], [60, 2.4, 0]] : [[60, 0, 0], [62, 0.9, 0], [67, 2.6, 0]];
+    const keys = pr.fx === 'rain' ? [[61, 0, 2.2], [65, 1.6, 0]] : pr.fx === 'lofi' ? [[60, 0, 3.6], [62, 0.2, 2.6], [69, 1.2, 0], [64, 2.4, 0]] : pr.fx === 'dj' ? [[61, 0, 0], [64, 1.1, 0], [60, 2.4, 0]] : [[60, 0, 0], [62, 0.9, 0], [67, 2.6, 0]];
     const t0 = ctx.currentTime + 0.05;
     for (const [k, at, hold] of keys) { inst.noteOn(k, 100, t0 + at); if (hold) inst.noteOff(k, t0 + at + hold); }
     return finish(ctx, t0 + 5, token);

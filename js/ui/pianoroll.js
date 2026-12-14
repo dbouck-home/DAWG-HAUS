@@ -4,7 +4,7 @@ import { createBendWheel } from './bendwheel.js';
 // double-click or right-click a note to delete it, drag on empty space to box-select (Shift adds).
 import { PPQ, MeterMap, NOTE_GRIDS, noteName } from '../timing.js';
 import { colorForTrack } from '../audio/presets.js';
-import { h, openModal, toast } from './dom.js';
+import { h, openModal, toast, popupMenu, promptText } from './dom.js';
 import { shade } from './timeline.js';
 import { patternLength } from '../project.js';
 
@@ -227,11 +227,32 @@ export class PianoRoll {
       const lit = this.litKeys.has(n.p);
       if (lit) { g.shadowColor = '#e6f2fa'; g.shadowBlur = 8; }
       g.fillStyle = lit ? '#e6f2fa' : sel ? shade(color, 1.45) : shade(color, 0.55 + 0.6 * a);
-      g.fillRect(x + 0.5, y + 1, w - 1, this.rowH - 2);
-      g.shadowBlur = 0;
       g.strokeStyle = sel ? '#ffffff' : 'rgba(0,0,0,0.55)';
       g.lineWidth = sel ? 1.5 : 1;
-      g.strokeRect(x + 0.5, y + 1, w - 1, this.rowH - 2);
+      if (n.b?.length) {
+        // a bent note slants up or down with its pitch (one row per semitone)
+        const pts = [...n.b].sort((p1, p2) => p1[0] - p2[0]);
+        if (pts[0][0] > 0) pts.unshift([0, 0]);
+        if (pts[pts.length - 1][0] < 1) pts.push([1, pts[pts.length - 1][1]]);
+        const px = (f) => x + 0.5 + f * (w - 1);
+        const py = (semis) => y + 1 - semis * this.rowH;
+        g.beginPath();
+        pts.forEach(([f, sm], i) => (i ? g.lineTo(px(f), py(sm)) : g.moveTo(px(f), py(sm))));
+        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(px(pts[i][0]), py(pts[i][1]) + this.rowH - 2);
+        g.closePath();
+        g.fill();
+        g.shadowBlur = 0;
+        g.stroke();
+        // faint outline of where the note started, so the written pitch is still clear
+        g.strokeStyle = 'rgba(255,255,255,0.18)';
+        g.setLineDash([2, 3]);
+        g.strokeRect(x + 0.5, y + 1, w - 1, this.rowH - 2);
+        g.setLineDash([]);
+      } else {
+        g.fillRect(x + 0.5, y + 1, w - 1, this.rowH - 2);
+        g.shadowBlur = 0;
+        g.strokeRect(x + 0.5, y + 1, w - 1, this.rowH - 2);
+      }
       if (w > 30 && this.rowH >= 10) {
         g.fillStyle = 'rgba(0,0,0,0.75)';
         g.fillText(noteName(n.p), x + 4, y + this.rowH / 2 + 0.5);
@@ -390,7 +411,31 @@ export class PianoRoll {
       e.preventDefault();
       const { x, y } = this.toContent(e);
       const hit = this.noteAt(x, y);
-      if (hit) { this.beginWork(); this.work = this.work.filter((n) => n.id !== hit.note.id); this.sel.delete(hit.note.id); this.commit(); }
+      if (!hit) return;
+      // right-click a note: bend it, or delete it
+      const ids = this.sel.has(hit.note.id) && this.sel.size > 1 ? [...this.sel] : [hit.note.id];
+      const many = ids.length > 1 ? ` (${ids.length} notes)` : '';
+      const setBend = (fn) => {
+        this.beginWork();
+        for (const n of this.work) if (ids.includes(n.id)) { const b = fn(n); if (b) n.b = b; else delete n.b; }
+        this.commit();
+      };
+      popupMenu(e.clientX, e.clientY, [
+        { label: `Bend up a whole step${many}`, hint: '+2', onClick: () => setBend(() => [[0, 0], [0.35, 0], [0.75, 2]]) },
+        { label: `Bend up a half step${many}`, hint: '+1', onClick: () => setBend(() => [[0, 0], [0.35, 0], [0.7, 1]]) },
+        { label: `Bend down a half step${many}`, hint: '−1', onClick: () => setBend(() => [[0, 0], [0.35, 0], [0.7, -1]]) },
+        { label: `Scoop up into the note${many}`, hint: 'from −1', onClick: () => setBend(() => [[0, -1], [0.2, 0]]) },
+        { label: `Fall off at the end${many}`, hint: '−5', onClick: () => setBend(() => [[0, 0], [0.6, 0], [1, -5]]) },
+        { label: `Bend up and back${many}`, hint: '+2 → 0', onClick: () => setBend(() => [[0, 0], [0.3, 2], [0.65, 2], [0.95, 0]]) },
+        { label: 'Custom bend…', onClick: async () => {
+          const v = await promptText('Bend the end of the note by how many semitones? (e.g. 2, -1, 0.5)', String(hit.note.b?.length ? hit.note.b[hit.note.b.length - 1][1] : 2), 'Semitones');
+          const semis = parseFloat(v);
+          if (Number.isFinite(semis)) setBend(() => (semis ? [[0, 0], [0.35, 0], [0.75, Math.max(-12, Math.min(12, semis))]] : null));
+        } },
+        { label: `Remove bend${many}`, disabled: !ids.some((id) => this.notes.find((n) => n.id === id)?.b), onClick: () => setBend(() => null) },
+        '-',
+        { label: `Delete${many}`, hint: 'Del', onClick: () => { this.beginWork(); this.work = this.work.filter((n) => !ids.includes(n.id)); ids.forEach((id) => this.sel.delete(id)); this.commit(); } },
+      ]);
     });
     el.addEventListener('dblclick', (e) => {
       if (!this.clip) return;

@@ -470,6 +470,7 @@ export class Engine {
             this.tuning.cents = hzToCents(tuningHzAt(p, on));
             ch.instrument.noteOn(n.p, n.v, time(on));
             ch.instrument.noteOff(n.p, time(Math.max(on + 1, off)));
+            if (n.b?.length) this.scheduleNoteBend(ch.instrument, n, time(on), time(on + n.d), time(Math.max(on + 1, off)));
           }
         }
       }
@@ -925,6 +926,22 @@ export class Engine {
 
   // ---------- live input ----------
 
+  /**
+   * A note's own pitch bend (drawn as a slanted note in the piano roll): n.b = [[fraction of note, semitones], …].
+   * It moves the instrument's bend, so like a real pitch wheel it affects every note sounding on that track.
+   */
+  scheduleNoteBend(inst, n, start, end, off) {
+    const param = inst.bendParam;
+    if (!param) return;
+    const pts = [...n.b].sort((a, b) => a[0] - b[0]);
+    param.cancelScheduledValues(start);
+    param.setValueAtTime(pts[0][0] <= 0 ? pts[0][1] * 100 : 0, start);
+    for (const [f, semis] of pts) param.linearRampToValueAtTime(semis * 100, start + Math.min(1, Math.max(0, f)) * (end - start));
+    // hold the last bend through the release, then let go
+    param.setValueAtTime(pts[pts.length - 1][1] * 100, off + 0.12);
+    param.linearRampToValueAtTime(0, off + 0.14);
+  }
+
   /** Live pitch bend for a track's instrument, in semitones (−2 … +2 by default). */
   liveBend(trackId, semis) {
     this.ensureContext();
@@ -996,7 +1013,21 @@ export class Engine {
     this.recorded = [];
     const bends = this.bendRec || [];
     this.bendRec = null;
-    if (notes.length || bends.length) this.emit('recorded', { trackId: this.recordTrackId, notes, bends, endTick: Math.round(atTick) });
+    // wheel moves made while a note was held become that note's bend
+    const used = new Set();
+    for (const n of notes) {
+      const pts = bends.filter((b) => b.t >= n.tick - 5 && b.t <= n.tick + n.d);
+      if (!pts.some((b) => Math.abs(b.v) > 0.02)) continue;
+      const before = [...bends].reverse().find((b) => b.t < n.tick - 5);
+      const startV = before ? before.v : 0;
+      const raw = [[0, Math.round(startV * 100) / 100], ...pts.map((b) => [Math.round(Math.max(0, Math.min(1, (b.t - n.tick) / n.d)) * 1000) / 1000, Math.round(b.v * 100) / 100])];
+      // thin it out: keep turning points and every 1/24 of the note
+      const thin = [];
+      for (const q of raw) { const last = thin[thin.length - 1]; if (last && q[0] - last[0] < 1 / 24 && Math.abs(q[1] - last[1]) < 0.25) continue; thin.push(q); }
+      n.b = thin;
+      for (const b of pts) used.add(b);
+    }
+    if (notes.length || bends.length) this.emit('recorded', { trackId: this.recordTrackId, notes, bends: notes.length ? [] : bends, endTick: Math.round(atTick) });
     this.emit('transport');
   }
 

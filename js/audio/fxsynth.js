@@ -13,6 +13,10 @@ export const FX_KEYS = {
     'Record scratch (stop!)', 'Baby scratch', 'Forward scratch', 'Chirp', 'Transformer', 'Scribble',
     'Tear', 'Crab', 'Long drag', 'Record stop', 'Rewind (spin-back)', 'Vinyl brake',
   ],
+  lofi: [
+    'Vinyl crackle', 'Tape hiss', 'Light rain', 'Rain on a window', 'Record scratch', 'Vinyl brake',
+    'Tape stop', 'Rewind', 'Cassette click', 'Needle drop', 'Distant thunder', 'Radio static',
+  ],
   rain: [
     'Light drizzle', 'Steady rain', 'Heavy downpour', 'Rain on a roof', 'Rain on a window', 'Distant thunder',
     'Thunder crack', 'Dripping', 'Puddle drops', 'Storm with wind', 'Rain on a tin roof', 'Soft rain bed',
@@ -259,6 +263,86 @@ function djBuf(ctx, v) {
   });
 }
 
+// ---------- lo-fi textures ----------
+function crackleLoop(ctx) {
+  return makeBuf(ctx, 'vinyl', 6, (L, R, sr, len) => {
+    // warm surface rumble + soft hiss + random pops and ticks, slightly different per side
+    for (const [d, seed] of [[L, 0], [R, 1]]) {
+      let x = 0, hs = 0;
+      for (let i = 0; i < len; i++) { x = (x + 0.01 * (Math.random() * 2 - 1)) / 1.01; hs = 0.9 * hs + 0.1 * (Math.random() * 2 - 1); d[i] = x * 0.6 + hs * 0.05; }
+      for (let k = 0; k < 260 + seed * 20; k++) {
+        const at = Math.floor(Math.random() * (len - 400));
+        const big = Math.random() < 0.08;
+        const a = (big ? 0.9 : 0.12 + Math.random() * 0.3) * (Math.random() < 0.5 ? -1 : 1);
+        const w = big ? 6 + Math.random() * 14 : 1 + Math.random() * 4;
+        for (let j = 0; j < w * 6; j++) d[at + j] += a * Math.exp(-j / w) * (j % 2 ? -0.5 : 1);
+      }
+      lowpass(d, sr, 7000);
+    }
+    // a slow "rotation" wobble in level, like a record going round (33⅓ rpm ≈ 0.55 Hz)
+    for (let i = 0; i < len; i++) { const m = 0.85 + 0.15 * Math.sin((2 * Math.PI * 0.55 * i) / sr); L[i] *= m; R[i] *= m; }
+    const xf = Math.round(0.2 * sr);
+    for (const d of [L, R]) for (let i = 0; i < xf; i++) { const g = i / xf; d[i] = d[i] * g + d[len - xf + i] * (1 - g); }
+    let pk = 0; for (const d of [L, R]) for (const v of d) pk = Math.max(pk, Math.abs(v));
+    for (const d of [L, R]) for (let i = 0; i < len; i++) d[i] *= 0.8 / (pk || 1);
+  });
+}
+function hissLoop(ctx) {
+  return makeBuf(ctx, 'hiss', 5, (L, R, sr, len) => {
+    for (const d of [L, R]) {
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      highpass(d, sr, 2500); lowpass(d, sr, 11000);
+    }
+    for (let i = 0; i < len; i++) { const m = 0.9 + 0.1 * Math.sin((2 * Math.PI * 0.3 * i) / sr); L[i] *= 0.5 * m; R[i] *= 0.5 * m; }
+    const xf = Math.round(0.2 * sr);
+    for (const d of [L, R]) for (let i = 0; i < xf; i++) { const g = i / xf; d[i] = d[i] * g + d[len - xf + i] * (1 - g); }
+  });
+}
+function oneShot(ctx, key, secs, gen) {
+  return makeBuf(ctx, key, secs, (L, R, sr, len) => {
+    gen(L, sr, len);
+    let pk = 0; for (const v of L) pk = Math.max(pk, Math.abs(v));
+    for (let i = 0; i < len; i++) { L[i] *= 0.85 / (pk || 1); R[i] = L[i]; }
+  });
+}
+// cassette deck button: a plastic click, the mechanism clunk, then motor whirr
+const cassetteClick = (ctx) => oneShot(ctx, 'cassette', 0.9, (d, sr, len) => {
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    let v = 0;
+    if (t < 0.012) v += (Math.random() * 2 - 1) * Math.exp(-t / 0.002);
+    if (t > 0.07 && t < 0.2) { const u = t - 0.07; v += (Math.random() * 2 - 1) * Math.exp(-u / 0.012) * 0.8 + Math.sin(2 * Math.PI * 180 * u) * Math.exp(-u / 0.03) * 0.6; }
+    if (t > 0.12) { const u = t - 0.12; v += Math.sin(2 * Math.PI * (95 + 6 * Math.sin(2 * Math.PI * 9 * u)) * u) * 0.08 * Math.min(1, u / 0.1) * Math.exp(-u / 0.6); }
+    d[i] = v;
+  }
+  lowpass(d, sr, 6000);
+});
+// needle drop: thump of the stylus landing, a scrape, then crackle
+const needleDrop = (ctx) => oneShot(ctx, 'needle', 2.2, (d, sr, len) => {
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    let v = Math.sin(2 * Math.PI * 60 * t) * Math.exp(-t / 0.05) * 0.9 + (Math.random() * 2 - 1) * Math.exp(-t / 0.01) * 0.6;
+    if (t > 0.03 && t < 0.4) v += (Math.random() * 2 - 1) * 0.2 * Math.sin(Math.PI * (t - 0.03) / 0.37);
+    if (t > 0.25) v += (Math.random() < 0.0009 ? (Math.random() < 0.5 ? -1 : 1) * 0.5 : 0) + (Math.random() * 2 - 1) * 0.03;
+    d[i] = v;
+  }
+  lowpass(d, sr, 6500);
+});
+// radio being tuned: static sweeping through squeals and half-heard stations
+const radioStatic = (ctx) => oneShot(ctx, 'radio', 2.6, (d, sr, len) => {
+  let ph = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const f = 600 + 2200 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 0.45 * t + 1)) ;
+    ph += f / sr;
+    const squeal = Math.sin(2 * Math.PI * ph) * 0.25 * Math.max(0, Math.sin(2 * Math.PI * 1.3 * t)) ** 6;
+    const station = Math.sin(2 * Math.PI * 220 * t) * Math.sin(2 * Math.PI * 3 * t) * 0.3 * Math.exp(-((t - 1.5) ** 2) / 0.02);
+    d[i] = (Math.random() * 2 - 1) * 0.5 * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.8 * t)) + squeal + station;
+  }
+  for (let i = 0; i < len; i++) d[i] *= Math.min(1, i / (0.05 * sr)) * Math.min(1, (len - i) / (0.3 * sr));
+  highpass(d, sr, 300); lowpass(d, sr, 4500);
+});
+
 export class FxSynth {
   constructor(ctx, preset, output) {
     this.ctx = ctx;
@@ -292,10 +376,11 @@ export class FxSynth {
     bright.frequency.value = pr.cutoff || 18000;
     amp.connect(bright).connect(out).connect(this.output);
     const stops = [];
-    const voice = { pitch, start: t, amp, out, stops, releasedAt: null, held: pr.fx === 'rain' };
-    const build = pr.fx === 'rain' ? this.rain : pr.fx === 'dj' ? this.dj : this.whoosh;
+    const voice = { pitch, start: t, amp, out, stops, releasedAt: null, held: false };
+    const build = pr.fx === 'rain' ? this.rain : pr.fx === 'dj' ? this.dj : pr.fx === 'lofi' ? this.lofi : this.whoosh;
     const len = build.call(this, v, t, speed, amp, stops, vel, voice);
     voice.end = len ? t + len : null;
+    voice.held = !len; // textures (len 0) play until the key is let go
     if (len) {
       // one-shots tidy themselves up
       for (const s of stops) { try { s.stop(t + len + 0.1); } catch { /* ignore */ } }
@@ -364,6 +449,39 @@ export class FxSynth {
     stops.push(s);
     amp.gain.setValueAtTime(1, t);
     return buf.duration / rate;
+  }
+
+  // ---------- lo-fi (textures held, the rest one-shots) ----------
+  lofi(v, t, speed, amp, stops, vel, voice) {
+    const ctx = this.ctx;
+    const held = (buf, rate = 1) => {
+      const s = this.src(buf, t, { loop: true, rate, offset: Math.random() * 4 });
+      s.connect(amp); stops.push(s);
+      amp.gain.setValueAtTime(0, t);
+      amp.gain.linearRampToValueAtTime(1, t + (this.preset.attack ?? 0.6));
+      return 0;
+    };
+    const shot = (buf, rate = 1) => {
+      const s = this.src(buf, t, { rate });
+      s.connect(amp); stops.push(s);
+      amp.gain.setValueAtTime(1, t);
+      return buf.duration / rate;
+    };
+    const r = Math.min(1.6, Math.max(0.65, Math.sqrt(speed)));
+    switch (v) {
+      case 0: return held(crackleLoop(ctx));
+      case 1: return held(hissLoop(ctx));
+      case 2: return held(rainLoop(ctx, 0), r);
+      case 3: return held(rainLoop(ctx, 4), r);
+      case 4: return shot(djBuf(ctx, 0), r);
+      case 5: return shot(djBuf(ctx, 11), r);
+      case 6: return shot(djBuf(ctx, 9), r);
+      case 7: return shot(djBuf(ctx, 10), r);
+      case 8: return shot(cassetteClick(ctx), r);
+      case 9: return shot(needleDrop(ctx), r);
+      case 10: return shot(thunder(ctx, false), r);
+      default: return shot(radioStatic(ctx), r);
+    }
   }
 
   // ---------- rain (held textures) ----------

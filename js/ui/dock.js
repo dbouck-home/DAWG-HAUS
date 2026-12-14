@@ -248,9 +248,9 @@ export class InstrumentPanel {
           onclick: () => this.store.mutate((pp) => { pp.tracks.find((y) => y.id === t.id).instrument.params = {}; }),
         }, 'Reset settings')),
       h('div', { class: 'inst-body' }, pick, h('div', { class: 'inst-right' }, params,
-        pr.kind === 'fx' ? fxLegend(pr, (k) => this.engine.preview(t.id, k, 110, pr.fx === 'rain' ? 2 : 0.3)) : null,
+        pr.kind === 'fx' ? fxLegend(pr, (k) => this.engine.preview(t.id, k, 110, pr.fx === 'rain' || (pr.fx === 'lofi' && k < 64) ? 2.5 : 0.3)) : null,
         h('div', { class: 'hint' }, pr.kind === 'fx'
-          ? 'Every key is a different effect. Higher octaves play it faster and brighter, lower octaves slower and darker.' + (pr.fx === 'rain' ? ' Rain keeps going while you hold the key (or the note in the piano roll); thunder plays out on its own.' : '')
+          ? 'Every key is a different effect. Higher octaves play it faster and brighter, lower octaves slower and darker.' + (pr.fx === 'rain' ? ' Rain keeps going while you hold the key (or the note in the piano roll); thunder plays out on its own.' : pr.fx === 'lofi' ? ' Crackle, hiss and rain (C to D♯) keep going while held — lay a long note under your beat; the rest play out on their own.' : '')
           : 'Press ▶ on any instrument to hear it before switching. Effects live in the Effects tab.'))));
   }
 }

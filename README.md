@@ -99,6 +99,12 @@ Installed copies pick up the update the next time they're opened.
 - Search boxes in the Instrument tab (instruments and drum kits) and in + Add Track — type a few words (e.g. "bass synth", "piano", "rain"); Enter picks the first match
 - ▶ previews now play a part that fits each instrument in its own register: bass lines for basses, single-note melodies for horns, winds, solo strings and leads, held chords for pads and string sections, arpeggios and chords for keys, plucked patterns for guitars/harp/mallets, fast arpeggios for chiptune
 
+## New in 1.0.0
+
+- The ▶ button turns into ⏸ while the song plays (pausing keeps your place)
+- Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
+- Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
+
 ## Earlier updates
 
 - Audio recordings loop too: use the ⟳ repeat handle on a take (click, drag, Shift-click, or right-click for the menu)

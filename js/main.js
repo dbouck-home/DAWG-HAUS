@@ -118,7 +118,10 @@ async function boot() {
     { const a4 = p.tuning?.a4 || 440; const auto = p.tuning?.points?.length;
       $('btn-tuning').textContent = auto ? 'A4 ~' : `A ${+a4.toFixed(1)}`;
       $('btn-tuning').classList.toggle('active', a4 !== 440 || !!auto || !!store.ui.showTuning); }
-    $('btn-play').classList.toggle('active', engine.playing);
+    // ▶ turns into ⏸ while playing
+    $('btn-play').textContent = engine.playing ? '⏸' : '▶';
+    $('btn-play').title = engine.playing ? 'Pause (Space)' : 'Play (Space)';
+    $('btn-play').classList.toggle('playing', engine.playing);
     $('btn-record').classList.toggle('active', engine.recording);
     for (const tab of ['pianoroll', 'instrument', 'effects', 'mixer', 'keyboard', 'chords']) $(`btn-tab-${tab}`).classList.toggle('active', dock.open && dock.tab === tab);
     $('btn-tempo-lane').classList.toggle('active', !!store.ui.showTempo);
@@ -352,7 +355,7 @@ async function boot() {
     const start = m.snap(first, 'bar', 'floor');
     let end = m.snap(last, 'bar', 'floor');
     if (end < last) end = m.barToTick(Math.round(m.tickToBar(end)) + 1);
-    const clip = newClip(start, Math.max(end - start, 1), notes.map((n) => ({ t: n.tick - start, d: n.d, p: n.p, v: n.v })));
+    const clip = newClip(start, Math.max(end - start, 1), notes.map((n) => ({ t: n.tick - start, d: n.d, p: n.p, v: n.v, ...(n.b ? { b: n.b } : {}) })));
     store.mutate((p) => { p.tracks.find((t) => t.id === trackId)?.clips.push(clip); });
     store.ui.selectedClipId = clip.id;
     timeline.updateSelection();
@@ -1243,7 +1246,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '0.9.9'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.0.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }
