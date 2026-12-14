@@ -105,6 +105,20 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.5.0 — files in and out
+- **Import MIDI files.** You can import a .mid file three ways: **Add Track → MIDI file**, **Songs → Open MIDI file…**, or drag it onto the window.
+  - Every part becomes its own track with the closest instrument; channel 10 becomes a drum track.
+  - As a new song, it also brings in the tempo changes, time signatures and key.
+  - Into the current song, it lands at the playhead's bar.
+- **Melody → MIDI.** Right-click a recording → **Turn melody into MIDI notes…**. Sing, hum, whistle, or play a bass line or solo, and get a new instrument track with the notes. You can choose:
+  - the instrument (or let it pick a bass sound for low lines)
+  - grid snapping
+  - snap to key
+  - the shortest note to keep
+
+  It works on one note at a time, not chords.
+- **Fixed:** MIDI export now tells other apps which instrument each track uses (it always said piano before).
+
 ## New in 1.4.0 — song structure
 - **Sections.** A new strip under the loop strip. Drag across it to mark a part, then pick a name: Intro, Verse, Pre-Chorus, Chorus, Bridge, Solo, Drop, Outro… Repeats are numbered (Verse 2) and each kind has its own color. Drag a section's edge to resize it.
 - **Click a section** to work on the whole song at once (every track, plus automation and tempo):

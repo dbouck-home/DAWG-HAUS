@@ -12,6 +12,9 @@ import { buildMidiFile, midiTrackCount } from './midifile.js';
 import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick, peakOf } from './export.js';
 import { integratedLufs, applyGain, limit } from './loudness.js';
 import { makeZip } from './zip.js';
+import { parseMidi, midiParts, keyFromSig } from './midiimport.js';
+import { melodyToNotes } from './audio/melody.js';
+import { songKey, diatonic } from './ui/chords.js';
 import { SECTION_NAMES, nextSectionName, addSection, insertTime, deleteTime, copyTime, moveTime } from './structure.js';
 import { KITS, getKit, kitFor } from './audio/drums.js';
 import { audition, stopAudition } from './audio/audition.js';
@@ -584,6 +587,13 @@ async function boot() {
     }
     body.prepend(h('div', { class: 'section-label' }, 'Drums'), drumGrid,
       h('div', { class: 'section-label' }, 'Audio (record from a mic or interface)'), audioGrid);
+    body.append(h('div', { class: 'section-label' }, 'Import'), h('div', { class: 'choice-grid' },
+      h('button', { class: 'choice', onclick: () => { closeFn(); importMidi(); } },
+        h('b', {}, h('span', { class: 'dot', style: { background: CATEGORY_COLORS.Keys || '#7bafd4' } }), 'MIDI file (.mid)'),
+        h('small', {}, 'every part becomes a track')),
+      h('button', { class: 'choice', onclick: () => { closeFn(); toast('Record or import a melody on an audio track, then right-click the clip → "Turn melody into MIDI notes…"', 8000); } },
+        h('b', {}, h('span', { class: 'dot', style: { background: CATEGORY_COLORS.Audio } }), 'Melody → notes'),
+        h('small', {}, 'sing or play a line, get MIDI'))));
     body.append(h('div', { class: 'section-label' }, 'Sampler'), h('div', { class: 'choice-grid' },
       h('button', { class: 'choice', onclick: () => { add('sampler'); dock.show('instrument'); } },
         h('b', {}, h('span', { class: 'dot', style: { background: CATEGORY_COLORS.Sampler } }), 'Sample Keyboard'),
@@ -842,6 +852,7 @@ async function boot() {
       buttons: [
         { label: 'Back up to file', left: true, onClick: () => { exportProjectFile(store.project); return false; } },
         { label: 'Open file…', onClick: () => { importSong(); } },
+        { label: 'Open MIDI file…', onClick: () => { importMidi(); } },
         { label: 'Demo song', onClick: () => { store.load(demoProject()); } },
         { label: 'New song', kind: 'primary', onClick: () => { newSong(); } },
       ],
@@ -1208,6 +1219,8 @@ async function boot() {
       { label: 'Fit to song tempo…', onClick: () => fitTempoDialog(f) },
       { label: 'Change pitch…', hint: 'keeps the speed', onClick: () => pitchDialog(f) },
       { label: 'Clip volume and fades…', onClick: () => clipGainDialog(f) },
+      '-',
+      { label: 'Turn melody into MIDI notes…', hint: 'singing, humming, bass, lead', onClick: () => melodyDialog(f) },
     );
     if (c.orig) items.push({ label: 'Restore original recording', onClick: () => store.mutate(() => { const g = store.findClip(c.id); if (g?.clip.orig) { Object.assign(g.clip, g.clip.orig); if (!g.clip.orig.loop) delete g.clip.loop; delete g.clip.orig; } }) });
     return items;
@@ -1353,6 +1366,171 @@ async function boot() {
       } },
     ]);
     void len;
+  }
+
+  // ---------- melody → MIDI ----------
+  async function melodyDialog(f) {
+    const c = f.clip;
+    const src = store.track(f.track.id);
+    const instSel = h('select', {}, h('option', { value: 'auto' }, 'Pick for me (bass sound if it\'s low)'),
+      ...PRESETS.filter((x) => x.kind !== 'fx').map((x) => h('option', { value: x.id }, x.name)));
+    const qSel = h('select', {}, h('option', { value: '0' }, 'Off — keep the timing as played'), h('option', { value: String(PPQ / 2) }, '1/8 notes'),
+      h('option', { value: String(PPQ / 4), selected: true }, '1/16 notes'), h('option', { value: String(PPQ / 8) }, '1/32 notes'));
+    const keyChk = h('input', { type: 'checkbox', checked: false });
+    const minIn = h('input', { type: 'number', min: 30, max: 400, step: 10, value: 80 });
+    const status = h('div', { class: 'hint' }, 'Works best on one note at a time: a sung or hummed melody, whistling, a bass line or a guitar solo. Chords won\'t come out right.');
+    openModal({
+      title: `Turn "${c.name || 'recording'}" into notes`,
+      body: h('div', {},
+        h('label', { class: 'row' }, h('span', {}, 'Play it with'), instSel),
+        h('label', { class: 'row' }, h('span', {}, 'Line up to the grid'), qSel),
+        h('label', { class: 'row' }, h('span', {}, 'Key'), h('span', { class: 'chk' }, keyChk, ` move notes into ${keyName(songKey(store.project))}`)),
+        h('label', { class: 'row' }, h('span', {}, 'Ignore notes shorter than'), minIn, h('span', {}, ' ms')),
+        status),
+      buttons: [{ label: 'Cancel' }, {
+        label: 'Make notes', kind: 'primary',
+        onClick: () => {
+          (async () => {
+            try {
+              const buf = await bufFor(c.audioId);
+              if (!buf) { toast('That recording couldn\'t be loaded.'); return; }
+              const tm = new TempoMap(store.project.tempos);
+              const [a, b] = clipAudioRange(c);
+              const sr = buf.sampleRate;
+              const d = buf.getChannelData(0).slice(Math.floor(a * sr), Math.min(buf.length, Math.ceil(b * sr)));
+              const found = melodyToNotes(d, sr, { minNoteMs: Math.max(30, +minIn.value || 80), a4: store.project.tuning?.a4 || 440 });
+              if (!found.length) { toast('No clear notes found — is it a single voice or instrument, loud enough, and not a chord?', 7000); return; }
+              const t0 = tm.tickToSec(c.start);
+              const q = +qSel.value;
+              const m = new MeterMap(store.project.meters);
+              const sc = keyChk.checked ? diatonic(songKey(store.project)).map((x) => x.root) : null;
+              const toKey = (p) => { if (!sc) return p; for (let k = 0; k < 6; k++) { if (sc.includes((p + k) % 12)) return p + k; if (sc.includes(((p - k) % 12 + 12) % 12)) return p - k; } return p; };
+              let notes = found.map((n) => {
+                let st = Math.round(tm.secToTick(t0 + n.start));
+                let en = Math.round(tm.secToTick(t0 + n.end));
+                if (q) { st = m.snap(st, q); en = Math.max(st + q, m.snap(en, q)); }
+                return { tick: st, d: Math.max(30, en - st), p: toKey(n.p), v: n.v };
+              });
+              // after snapping, two notes may land on the same spot: keep the first, trim overlaps
+              notes.sort((x, y) => x.tick - y.tick);
+              notes = notes.filter((n, i) => i === 0 || n.tick > notes[i - 1].tick);
+              for (let i = 0; i < notes.length - 1; i++) notes[i].d = Math.min(notes[i].d, notes[i + 1].tick - notes[i].tick);
+              const ps = notes.map((n) => n.p).sort((x, y) => x - y);
+              const mid = ps[Math.floor(ps.length / 2)];
+              const preset = instSel.value === 'auto' ? (mid < 52 ? 'bass-electric' : 'saw-lead') : instSel.value;
+              const start = m.snap(notes[0].tick, 'bar', 'floor');
+              let end = notes[notes.length - 1].tick + notes[notes.length - 1].d;
+              end = m.barToTick(Math.ceil(m.tickToBar(end) - 1e-9));
+              const t = newTrack('instrument', preset);
+              t.name = `${src?.name || 'Audio'} → notes`; t.customName = true;
+              const clip = newClip(start, Math.max(end - start, 1), notes.map((n) => ({ t: n.tick - start, d: n.d, p: n.p, v: n.v })));
+              t.clips.push(clip);
+              store.mutate((p) => { const i = p.tracks.findIndex((x) => x.id === f.track.id); p.tracks.splice(i + 1, 0, t); });
+              store.setUI({ selectedTrackId: t.id, selectedClipId: clip.id });
+              openClip(clip.id);
+              toast(`Made ${notes.length} notes on a new track — fix any odd ones in the piano roll.`, 6000);
+            } catch (e) { console.error(e); toast(`Couldn't turn it into notes: ${e.message}`); }
+          })();
+        },
+      }],
+    });
+  }
+
+  // ---------- MIDI file import ----------
+  // drop a .mid file anywhere on the window
+  window.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    const files = [...(e.dataTransfer?.files || [])];
+    if (!files.length) return;
+    e.preventDefault(); // don't let the browser open the file instead of the app
+    const f = files.find((x) => /\.(mid|midi|kar|rmi)$/i.test(x.name));
+    if (!f) { toast('Drop a MIDI file (.mid) here to import it.'); return; }
+    importMidi(f);
+  });
+  function pickMidiFile() {
+    return new Promise((res) => {
+      const inp = h('input', { type: 'file', accept: '.mid,.midi,.kar,.rmi,audio/midi' });
+      inp.onchange = () => res(inp.files[0] || null);
+      inp.click();
+    });
+  }
+
+  async function importMidi(file) {
+    file ||= await pickMidiFile();
+    if (!file) return;
+    let parsed;
+    try { parsed = parseMidi(await file.arrayBuffer()); } catch (e) { toast(e.message, 7000); return; }
+    const parts = midiParts(parsed);
+    if (!parts.length) { toast('That MIDI file has no notes in it.'); return; }
+    const title = file.name.replace(/\.(mid|midi|kar|rmi)$/i, '');
+    const hasSong = store.project.tracks.length > 0;
+    const m0 = new MeterMap(store.project.meters);
+    const playBar = m0.tickToBBT(engine.currentTick()).bar;
+    const build = (p, at, withTempo) => {
+      if (withTempo) {
+        if (parsed.tempos.length) {
+          p.tempos = parsed.tempos.filter((tp, i, arr) => i === arr.length - 1 || arr[i + 1].tick !== tp.tick).map((tp) => ({ tick: tp.tick, bpm: Math.round(tp.bpm * 100) / 100 }));
+          if (p.tempos[0].tick !== 0) p.tempos.unshift({ tick: 0, bpm: p.tempos[0].bpm });
+        }
+        if (parsed.meters.length) {
+          // time-signature changes are stored by bar
+          const out = [];
+          let bar = 0, lastTick = 0, cur = { num: 4, den: 4 };
+          for (const ms of parsed.meters) {
+            const barTicks = (cur.num * PPQ * 4) / cur.den;
+            bar += Math.round((ms.tick - lastTick) / barTicks);
+            lastTick = ms.tick; cur = ms;
+            if (ms.num > 0 && [1, 2, 4, 8, 16, 32].includes(ms.den)) { const prev = out.findIndex((x) => x.bar === bar); const v = { bar, num: ms.num, den: ms.den }; if (prev >= 0) out[prev] = v; else out.push(v); }
+          }
+          if (!out.length || out[0].bar !== 0) out.unshift({ bar: 0, num: 4, den: 4 });
+          p.meters = out;
+        }
+        const k = keyFromSig(parsed.keySig);
+        if (k) p.key = k;
+      }
+      const m = new MeterMap(p.meters);
+      const added = [];
+      for (const part of parts) {
+        const t = newTrack(part.drums ? 'drums' : 'instrument', part.preset || undefined);
+        t.name = part.name; t.customName = true;
+        const first = part.notes[0].t;
+        const lastEnd = Math.max(...part.notes.map((n) => n.t + n.d));
+        const cs = m.snap(first + at, 'bar', 'floor');
+        const ce = m.barToTick(Math.ceil(m.tickToBar(lastEnd + at) - 1e-9));
+        t.clips.push(newClip(cs, Math.max(ce - cs, 1), part.notes.map((n) => ({ t: n.t + at - cs, d: n.d, p: n.p, v: n.v }))));
+        p.tracks.push(t);
+        added.push(t);
+      }
+      return added;
+    };
+    const asNew = async () => {
+      engine.stop();
+      await store.saveNow();
+      const p = newProject(title);
+      build(p, 0, true);
+      store.load(p);
+      toast(`Opened "${title}": ${parts.length} track${parts.length === 1 ? '' : 's'} from the MIDI file.`, 6000);
+    };
+    if (!hasSong) { asNew(); return; }
+    openModal({
+      title: `Import "${title}"`,
+      body: h('div', {},
+        h('p', {}, `${parts.length} part${parts.length === 1 ? '' : 's'}: ${parts.map((x) => x.name).join(', ')}.`),
+        h('div', { class: 'hint' }, 'Each part becomes its own track with the closest-sounding instrument (drums on channel 10 become a drum track). You can change any instrument afterwards.')),
+      buttons: [
+        { label: 'Cancel', left: true },
+        { label: 'Open as a new song', onClick: () => { asNew(); } },
+        {
+          label: `Add to this song at bar ${playBar + 1}`, kind: 'primary',
+          onClick: () => {
+            let added;
+            store.mutate((p) => { added = build(p, m0.barToTick(playBar), false); });
+            if (added?.[0]) store.setUI({ selectedTrackId: added[0].id });
+            toast(`Added ${added.length} track${added.length === 1 ? '' : 's'} from ${file.name}. (The song's own tempo is kept.)`, 6000);
+          },
+        },
+      ],
+    });
   }
 
   /** Sidechain "pumping": this track dips every time another track plays a note (kick only for drums). */
@@ -1688,7 +1866,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '1.4.0'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.5.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

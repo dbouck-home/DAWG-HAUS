@@ -65,7 +65,7 @@ export function buildMidiFile(project) {
     let chan = 9;
     if (!drums) { if (ch % 16 === 9) ch++; chan = ch % 16; ch++; }
     const ev = [{ tick: 0, order: 0, bytes: [0xff, 0x03, ...vlq(str(t.name).length), ...str(t.name)] }];
-    if (!drums) ev.push({ tick: 0, order: 1, bytes: [0xc0 | chan, GM[t.type === 'instrument' ? t.preset : ''] ?? 0] });
+    if (!drums) ev.push({ tick: 0, order: 1, bytes: [0xc0 | chan, GM[t.type === 'instrument' ? (t.instrument?.preset || t.preset) : ''] ?? 0] });
     const vol = Math.max(0, Math.min(127, Math.round(100 * Math.pow(10, (t.volume || 0) / 40))));
     ev.push({ tick: 0, order: 1, bytes: [0xb0 | chan, 7, vol] });
     for (const n of notes) {
