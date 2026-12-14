@@ -88,6 +88,7 @@ export function newProject(name = 'Untitled Song') {
     lengthBars: 64,
     tracks: [],
     masterFx: [],
+    sections: [], // [{ id, name, start, end }] song structure markers
     masterBoost: 0, // dB pushed into the master limiter (louder without clipping)
     buses: defaultBuses(),
   };

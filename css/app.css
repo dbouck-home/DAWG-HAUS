@@ -15,7 +15,7 @@
   --sel: #4f8cff;
   --header-w: 250px;
   --lane-h: 76px;
-  --ruler-h: 54px;
+  --ruler-h: 76px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: dark;
 }

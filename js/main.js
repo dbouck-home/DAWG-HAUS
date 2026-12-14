@@ -12,6 +12,7 @@ import { buildMidiFile, midiTrackCount } from './midifile.js';
 import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick, peakOf } from './export.js';
 import { integratedLufs, applyGain, limit } from './loudness.js';
 import { makeZip } from './zip.js';
+import { SECTION_NAMES, nextSectionName, addSection, insertTime, deleteTime, copyTime, moveTime } from './structure.js';
 import { KITS, getKit, kitFor } from './audio/drums.js';
 import { audition, stopAudition } from './audio/audition.js';
 import { searchBox } from './ui/dock.js';
@@ -37,7 +38,11 @@ async function boot() {
   store.unsavedBlank = true;
   const engine = new Engine(() => store.project);
   Object.assign(store.ui, { dockOpen: false, dockTab: 'pianoroll', dockHeight: 340 });
-  const timeline = new Timeline({ store, engine, onEditMeter: (bar) => meterDialog(bar), onOpenClip: (id) => openClip(id) });
+  const timeline = new Timeline({
+    store, engine, onEditMeter: (bar) => meterDialog(bar), onOpenClip: (id) => openClip(id),
+    onSectionMenu: (sec, e) => sectionMenu(sec, e),
+    onNewSection: (a, b, e) => newSectionMenu(a, b, e),
+  });
   const headers = new TrackHeaders({
     store, engine,
     onMenu: (e, ids) => trackMenu(e, ids),
@@ -119,6 +124,7 @@ async function boot() {
     const ci = p.countIn || 0;
     $('btn-countin').textContent = ci ? `Count-in: ${ci} bar${ci > 1 ? 's' : ''}` : 'Count-in: off';
     $('btn-countin').classList.toggle('active', ci > 0);
+    $('btn-punch').classList.toggle('active', !!store.ui.punch);
     $('btn-metro').classList.toggle('active', p.metronome.enabled);
     $('inp-click-vol').value = p.metronome.volume;
     $('sel-click-sound').value = p.metronome.sound || 'beep';
@@ -169,7 +175,22 @@ async function boot() {
   });
   engine.on('transport', renderTransportFields);
   engine.on('audio-loaded', () => timeline.render());
-  engine.on('audio-recorded', async ({ trackId, startTick, data, sampleRate, peak, inputLabel, channel }) => {
+  engine.on('audio-recorded', async (ev) => {
+    let { trackId, startTick, data, sampleRate, peak, inputLabel, channel } = ev;
+    const pr = ev.punch || lastPunch;
+    let punchFade = false;
+    if (pr) {
+      // keep only the punch-in region of the take
+      const tmp = new TempoMap(store.project.tempos);
+      const s0 = tmp.tickToSec(startTick);
+      const a = Math.max(0, Math.round((tmp.tickToSec(pr.start) - s0) * sampleRate));
+      const b = Math.min(data.length, Math.round((tmp.tickToSec(pr.end) - s0) * sampleRate));
+      if (b - a < sampleRate * 0.05) { toast('Punch-in: nothing was recorded inside the punch bars.'); return; }
+      data = data.slice(a, b);
+      startTick = Math.max(startTick, pr.start);
+      punchFade = true;
+      peak = 0; for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
+    }
     if (peak != null && peak < 0.003) {
       setTimeout(() => openModal({
         title: 'That take is silent',
@@ -194,6 +215,7 @@ async function boot() {
     // number takes per track, counting every take ever recorded there (alternate takes included)
     const n = Math.max(tr?.takeCount || 0, tr?.clips.reduce((m, c) => m + (c.takes?.length || 1), 0) || 0) + 1;
     const clip = { ...newClip(startTick, endTick - startTick, []), audioId, srcOffset: 0, name: `Take ${n}` };
+    if (punchFade) { clip.fadeIn = 0.008; clip.fadeOut = 0.008; }
     store.mutate((p) => {
       const t = p.tracks.find((x) => x.id === trackId);
       if (!t) return;
@@ -243,6 +265,16 @@ async function boot() {
   $('btn-home').onclick = () => { engine.setPosition(0); timeline.arrange.scrollLeft = 0; };
   $('btn-record').onclick = () => toggleRecord();
   $('btn-countin').onclick = () => store.mutate((p) => { p.countIn = ((p.countIn || 0) + 1) % 3; });
+  $('btn-punch').onclick = () => {
+    const lp = store.project.loop;
+    if (!store.ui.punch && !(lp.end > lp.start)) { toast('Set the punch-in bars first: drag across the top strip of the ruler (the loop strip), then turn Punch on.', 6000); return; }
+    store.ui.punch = !store.ui.punch;
+    renderTransportFields();
+    if (store.ui.punch) {
+      const m = new MeterMap(store.project.meters);
+      toast(`Punch-in on: recording will only replace bars ${+(m.tickToBar(lp.start) + 1).toFixed(2)}–${+(m.tickToBar(lp.end) + 1).toFixed(2)}. Press ● — playback starts a bar early.`, 6000);
+    }
+  };
   $('btn-loop').onclick = () => store.mutate((p) => { p.loop.enabled = !p.loop.enabled; });
   $('btn-metro').onclick = () => { engine.ensureContext(); store.mutate((p) => { p.metronome.enabled = !p.metronome.enabled; }); };
   $('inp-click-vol').oninput = (e) => store.mutate((p) => { p.metronome.volume = +e.target.value; }, { merge: 'clickvol', silent: true });
@@ -327,12 +359,35 @@ async function boot() {
     meterDialog(m.tickToBBT(engine.currentTick()).bar);
   };
 
+  let punch = null; // { start, end, loopWas } while a punch-in pass is running
+  let lastPunch = null; // the range of the pass whose takes are still arriving
+  const endPunch = () => {
+    if (!punch) return;
+    if (punch.loopWas) store.project.loop.enabled = true;
+    timeline.drawStatic();
+  };
+  engine.on('transport', () => {
+    if (punch && (engine.recording || engine.audioRec)) lastPunch = punch;
+    if (punch && !engine.recording && !engine.audioRec && punch.started) { endPunch(); punch = null; setTimeout(() => { if (!punch) lastPunch = null; }, 3000); }
+    if (punch && (engine.recording || engine.audioRec)) punch.started = true;
+  });
+
   async function toggleRecord() {
     engine.ensureContext();
     if (engine.audioRec) { engine.stopAudioRecording(); return; }
     if (engine.recording) { engine.stopRecording(); return; }
     const t = store.selectedTrack();
     if (!t) { toast('Select a track to record onto.'); return; }
+    // punch-in: play from a bar before the region, record the region only, with the loop paused
+    punch = null;
+    if (store.ui.punch && store.project.loop.end > store.project.loop.start) {
+      const lp = store.project.loop;
+      const m = new MeterMap(store.project.meters);
+      punch = { start: lp.start, end: lp.end, loopWas: lp.enabled };
+      lp.enabled = false;
+      if (engine.playing) engine.stop();
+      engine.setPosition(Math.max(0, m.barToTick(Math.floor(m.tickToBar(lp.start) + 1e-9) - 1)));
+    }
     const armed = store.project.tracks.filter((x) => x.type === 'audio' && x.armed);
     if (t.type === 'audio' || armed.length) {
       // multitrack: every armed audio track records from its own input; otherwise just the selected one
@@ -359,6 +414,7 @@ async function boot() {
   }
 
   engine.on('recorded', ({ trackId, notes, bends = [], endTick }) => {
+    notes = [...notes];
     if (bends.length) {
       // thin the wheel movement (keep turns and every return to centre) and add it to the Pitch bend lane
       const pts = [];
@@ -380,6 +436,27 @@ async function boot() {
         t.showAuto = true;
       });
       if (!notes.length) { toast('Recorded the pitch-bend wheel into the Pitch bend lane.'); return; }
+    }
+    const pr = lastPunch;
+    if (pr) {
+      notes = notes.filter((n) => n.tick >= pr.start - 20 && n.tick < pr.end).map((n) => ({ ...n, tick: Math.max(n.tick, pr.start), d: Math.min(n.d, pr.end - Math.max(n.tick, pr.start)) }));
+      if (!notes.length) { toast('Punch-in: no notes were played inside the punch bars.'); return; }
+      const nc = newClip(pr.start, pr.end - pr.start, notes.map((n) => ({ t: n.tick - pr.start, d: n.d, p: n.p, v: n.v, ...(n.b ? { b: n.b } : {}) })));
+      nc.name = 'Punch-in';
+      store.mutate((p) => {
+        const t = p.tracks.find((x) => x.id === trackId);
+        if (!t) return;
+        // notes that started inside the punch bars are replaced; everything else stays
+        for (const c of t.clips) {
+          if (c.loop && c.loop < c.length) continue;
+          c.notes = c.notes.filter((n) => { const at = c.start + n.t; return at < pr.start || at >= pr.end; });
+        }
+        t.clips.push(nc);
+      });
+      store.ui.selectedClipId = nc.id;
+      timeline.updateSelection();
+      toast(`Punched in ${notes.length} note${notes.length === 1 ? '' : 's'}.`);
+      return;
     }
     const m = new MeterMap(store.project.meters);
     const first = Math.min(...notes.map((n) => n.tick));
@@ -1203,6 +1280,81 @@ async function boot() {
     });
   }
 
+  // ---------- song sections ----------
+  const barOf = (tick) => +(new MeterMap(store.project.meters).tickToBar(tick) + 1).toFixed(2);
+  function newSectionMenu(a, b, e) {
+    const pick = (base) => {
+      store.mutate((p) => { const s = addSection(p, a, b, nextSectionName(p, base)); store.ui.selectedSection = s.id; });
+    };
+    popupMenu(e.clientX, e.clientY + 6, [
+      { label: `New section: bars ${barOf(a)}–${barOf(b)}`, disabled: true },
+      ...SECTION_NAMES.map((n) => ({ label: n, onClick: () => pick(n) })),
+      { label: 'Other name…', onClick: async () => { const v = await promptText('Section name', ''); if (v?.trim()) pick(v.trim()); } },
+    ]);
+  }
+
+  function sectionMenu(sec, e) {
+    store.ui.selectedSection = sec.id;
+    timeline.drawStatic();
+    const len = sec.end - sec.start;
+    const songEnd = () => Math.max(...store.project.tracks.flatMap((t) => t.clips.map((c) => c.start + c.length)), store.project.sections.reduce((m, s) => Math.max(m, s.end), 0), 0);
+    const atBar = async (title) => {
+      const m = new MeterMap(store.project.meters);
+      const v = await promptText(title, String(Math.round(barOf(sec.end))), 'Bar number');
+      const n = parseFloat(v);
+      if (!Number.isFinite(n) || n < 1) return null;
+      return m.barToTick(Math.round(n) - 1);
+    };
+    const copyTo = (to, label) => {
+      store.mutate((p) => {
+        const s = p.sections.find((x) => x.id === sec.id);
+        const r = copyTime(p, s.start, s.end, to);
+        const ns = addSection(p, r.start, r.end, nextSectionName(p, s.name.replace(/\s*\d+$/, '')));
+        store.ui.selectedSection = ns.id;
+      });
+      toast(label);
+    };
+    popupMenu(e.clientX, e.clientY + 6, [
+      { label: `${sec.name} · bars ${barOf(sec.start)}–${barOf(sec.end)}`, disabled: true },
+      { label: 'Play from here', onClick: () => { engine.ensureContext(); engine.setPosition(sec.start); if (!engine.playing) engine.play(); } },
+      { label: 'Loop this section', onClick: () => store.mutate((p) => { p.loop = { enabled: true, start: sec.start, end: sec.end }; }) },
+      '-',
+      { label: 'Repeat it right after', hint: 'copies every track', onClick: () => copyTo(sec.end, `Copied ${sec.name} — everything after it moved ${Math.round(barOf(sec.end) - barOf(sec.start))} bars later.`) },
+      { label: 'Copy to the end of the song', onClick: () => { const m = new MeterMap(store.project.meters); copyTo(m.snap(songEnd(), 'bar', 'ceil'), `Copied ${sec.name} to the end of the song.`); } },
+      { label: 'Copy to bar…', onClick: async () => { const to = await atBar(`Copy ${sec.name} to start at bar:`); if (to != null) copyTo(to, `Copied ${sec.name} to bar ${barOf(to)} — later music moved over to make room.`); } },
+      { label: 'Move to bar…', onClick: async () => {
+        const to = await atBar(`Move ${sec.name} so it starts at bar (counting bars as they are now):`);
+        if (to == null) return;
+        if (to >= sec.start && to <= sec.end) { toast('That bar is inside the section already.'); return; }
+        store.mutate((p) => {
+          const s = p.sections.find((x) => x.id === sec.id);
+          const name = s.name;
+          p.sections = p.sections.filter((x) => x.id !== sec.id);
+          const r = moveTime(p, sec.start, sec.end, to);
+          const ns = addSection(p, r.start, r.end, name);
+          store.ui.selectedSection = ns.id;
+        });
+        toast(`Moved ${sec.name}.`);
+      } },
+      { label: 'Insert empty bars before…', onClick: async () => {
+        const v = await promptText(`How many empty bars before ${sec.name}?`, '4', 'Bars');
+        const n = Math.round(parseFloat(v));
+        if (!(n > 0)) return;
+        const m = new MeterMap(store.project.meters);
+        const b0 = Math.floor(m.tickToBar(sec.start) + 1e-9);
+        store.mutate((p) => insertTime(p, sec.start, m.barToTick(b0 + n) - m.barToTick(b0)));
+      } },
+      '-',
+      { label: 'Rename…', onClick: async () => { const v = await promptText('Section name', sec.name); if (v?.trim()) store.mutate((p) => { p.sections.find((x) => x.id === sec.id).name = v.trim(); }); } },
+      { label: 'Remove the label only', hint: 'music stays', onClick: () => store.mutate((p) => { p.sections = p.sections.filter((x) => x.id !== sec.id); }) },
+      { label: `Delete ${sec.name} and its music`, hint: 'closes the gap', onClick: async () => {
+        if (!(await confirmBox(`Delete ${sec.name}?`, `Bars ${barOf(sec.start)}–${barOf(sec.end)} are cut out of every track and everything after moves ${Math.round(barOf(sec.end) - barOf(sec.start))} bars earlier. You can undo this.`, 'Delete', true))) return;
+        store.mutate((p) => deleteTime(p, sec.start, sec.end));
+      } },
+    ]);
+    void len;
+  }
+
   /** Sidechain "pumping": this track dips every time another track plays a note (kick only for drums). */
   function pumpDialog(trackId) {
     const t = store.project.tracks.find((x) => x.id === trackId);
@@ -1443,6 +1595,10 @@ async function boot() {
   // ---------- animation loop: playhead, position display, meters ----------
   function frame() {
     const tick = engine.currentTick();
+    if (punch && engine.playing && tick >= punch.end + 10) {
+      if (engine.audioRec) engine.stopAudioRecording();
+      else if (engine.recording) engine.stopRecording();
+    }
     const p = store.project;
     const m = new MeterMap(p.meters);
     const tempo = new TempoMap(p.tempos);
@@ -1532,7 +1688,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '1.3.0'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.4.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

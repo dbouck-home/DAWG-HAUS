@@ -105,6 +105,17 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.4.0 — song structure
+- **Sections.** A new strip under the loop strip. Drag across it to mark a part, then pick a name: Intro, Verse, Pre-Chorus, Chorus, Bridge, Solo, Drop, Outro… Repeats are numbered (Verse 2) and each kind has its own color. Drag a section's edge to resize it.
+- **Click a section** to work on the whole song at once (every track, plus automation and tempo):
+  - Play from here, or Loop this section
+  - **Repeat it right after**
+  - Copy to the end of the song, Copy to bar…, or **Move to bar…** (the rest of the song shifts to make room)
+  - Insert empty bars before
+  - Rename, or remove the label only
+  - **Delete it and its music** (closes the gap)
+- **Punch-in recording.** Set the bars with the loop strip, turn on **Punch**, then press ●. Playback starts a bar early; only the punch bars are recorded and the rest is left alone. Recording stops by itself at the end of the punch. Audio takes get tiny fades at the edges so there are no clicks. MIDI notes inside the bars are replaced.
+
 ## New in 1.3.0 — writing faster
 - **Key highlighting.** The piano roll shades the rows in the song's key (dots on the keys; the home note is brighter). Set the key in the Chords tab or with Find tempo & key.
 - **Snap to key.** Turn it on and new or dragged notes only land on notes in the key.

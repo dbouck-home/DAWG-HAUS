@@ -4,12 +4,17 @@ import { colorForTrack } from '../audio/presets.js';
 import { newClip, patternLength, expandNotes, repeatCount } from '../project.js';
 import { h, popupMenu } from './dom.js';
 import { AUTO_H, laneData, drawLane, bindLaneRow } from './autolanes.js';
+import { sectionColor } from '../structure.js';
 
 const LOOP_STRIP = 22;
-const RULER_H = 54;
+const SEC_STRIP = 22; // song sections (Intro / Verse / Chorus…) under the loop strip
+const SEC_END = LOOP_STRIP + SEC_STRIP;
+const RULER_H = 76;
 
 export class Timeline {
-  constructor({ store, engine, onEditMeter, onOpenClip }) {
+  constructor({ store, engine, onEditMeter, onOpenClip, onSectionMenu, onNewSection }) {
+    this.onSectionMenu = onSectionMenu;
+    this.onNewSection = onNewSection;
     this.store = store;
     this.engine = engine;
     this.onEditMeter = onEditMeter;
@@ -325,6 +330,7 @@ export class Timeline {
     r.setTransform(dpr, 0, 0, dpr, 0, 0);
     r.clearRect(0, 0, w, RH);
     this.drawLoopStrip(r, w, x0, ppt, p.loop);
+    this.drawSections(r, w, x0, ppt, p.sections || []);
 
     // bar numbers
     const minLabelPx = 34;
@@ -338,7 +344,7 @@ export class Timeline {
       if (bt > lastTick) break;
       const bx = bt * ppt - x0;
       r.strokeStyle = '#4a5260';
-      r.beginPath(); r.moveTo(Math.round(bx) + 0.5, LOOP_STRIP); r.lineTo(Math.round(bx) + 0.5, RH); r.stroke();
+      r.beginPath(); r.moveTo(Math.round(bx) + 0.5, SEC_END); r.lineTo(Math.round(bx) + 0.5, RH); r.stroke();
       if (seg.beatTicks * ppt >= 7) {
         r.strokeStyle = '#2f3540';
         r.beginPath();
@@ -349,7 +355,7 @@ export class Timeline {
       }
       if (bx - lastLabelX >= minLabelPx) {
         r.fillStyle = '#c9ced8';
-        r.fillText(String(bar + 1), bx + 4, LOOP_STRIP + 11);
+        r.fillText(String(bar + 1), bx + 4, SEC_END + 11);
         lastLabelX = bx;
       }
       const isChange = p.meters.some((mm) => mm.bar === bar);
@@ -450,6 +456,103 @@ export class Timeline {
     if (text) r.fillText(text, Math.max(lx + 12, Math.min(lx + 12, w)), H / 2 + 0.5);
   }
 
+  // ---------- song sections ----------
+  drawSections(r, w, x0, ppt, sections) {
+    const y = LOOP_STRIP, H = SEC_STRIP;
+    r.fillStyle = '#13161b';
+    r.fillRect(0, y, w, H);
+    r.fillStyle = '#2a303a';
+    r.fillRect(0, y + H - 1, w, 1);
+    r.font = '600 11px system-ui, sans-serif';
+    r.textBaseline = 'middle';
+    if (!sections.length) {
+      r.fillStyle = '#5d6574';
+      r.fillText('＋ Drag here to mark a section (Intro, Verse, Chorus…)', 8, y + H / 2);
+      return;
+    }
+    for (const s of sections) {
+      const sx = s.start * ppt - x0, sw = (s.end - s.start) * ppt;
+      if (sx > w || sx + sw < 0) continue;
+      const sel = this.store.ui.selectedSection === s.id;
+      r.fillStyle = sectionColor(s.name);
+      r.globalAlpha = sel ? 1 : 0.82;
+      r.beginPath();
+      r.roundRect ? r.roundRect(sx + 1, y + 2, Math.max(2, sw - 2), H - 4, 4) : r.rect(sx + 1, y + 2, sw - 2, H - 4);
+      r.fill();
+      r.globalAlpha = 1;
+      if (sel) { r.strokeStyle = '#fff'; r.lineWidth = 1.5; r.stroke(); r.lineWidth = 1; }
+      r.save();
+      r.beginPath(); r.rect(sx + 1, y, Math.max(0, sw - 6), H); r.clip();
+      r.fillStyle = '#fff';
+      r.fillText(s.name, Math.max(sx + 7, 4), y + H / 2 + 0.5);
+      r.restore();
+    }
+  }
+
+  sectionAt(x) {
+    const t = this.xToTick(x);
+    return (this.store.project.sections || []).find((s) => t >= s.start && t < s.end) || null;
+  }
+
+  /** Section strip: drag on empty space to make a section; click a section for its menu; drag its edges to resize. */
+  sectionDrag(e, rect) {
+    const m = this.meter;
+    const x = e.clientX - rect.left;
+    const hit = this.sectionAt(x);
+    const barSnap = (t) => m.snap(Math.max(0, t), 'bar');
+    const p = this.store.project;
+    let edge = null;
+    if (hit) {
+      const lx = this.tickToX(hit.start), rx = this.tickToX(hit.end);
+      if (Math.abs(x - rx) <= 7) edge = 'end'; else if (Math.abs(x - lx) <= 7) edge = 'start';
+    }
+    const t0 = this.xToTick(x);
+    let moved = false;
+    const orig = hit ? { start: hit.start, end: hit.end } : null;
+    let draft = null;
+    this.ruler.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const xx = ev.clientX - rect.left;
+      if (Math.abs(xx - x) > 4) moved = true;
+      if (!moved) return;
+      const t = this.xToTick(xx);
+      if (hit && edge) {
+        if (edge === 'end') hit.end = Math.max(hit.start + m.gridTicksAt(hit.start, 'bar'), barSnap(t));
+        else hit.start = Math.min(hit.end - 1, barSnap(t));
+      } else if (!hit) {
+        const a = barSnap(Math.min(t0, t)); let b = barSnap(Math.max(t0, t));
+        if (b <= a) b = m.barToTick(m.tickToBar(a) + 1);
+        draft = { id: '_draft', name: '…', start: a, end: b };
+        p.sections = (p.sections || []).filter((s) => s.id !== '_draft').concat(draft);
+      }
+      this.drawStatic();
+    };
+    const up = (ev) => {
+      this.ruler.removeEventListener('pointermove', move);
+      this.ruler.removeEventListener('pointerup', up);
+      if (draft) {
+        p.sections = p.sections.filter((s) => s.id !== '_draft');
+        this.drawStatic();
+        this.onNewSection?.(draft.start, draft.end, ev);
+        return;
+      }
+      if (hit && moved && edge) {
+        const nv = { start: hit.start, end: hit.end };
+        hit.start = orig.start; hit.end = orig.end; // so undo restores the old size
+        this.store.mutate((pp) => { const s = pp.sections.find((q) => q.id === hit.id); if (s) Object.assign(s, nv); });
+        return;
+      }
+      if (hit && !moved) { this.onSectionMenu?.(hit, ev); return; }
+      if (!hit && !moved) {
+        // click on empty strip: a one-bar section
+        const a = m.snap(t0, 'bar', 'floor');
+        this.onNewSection?.(a, m.barToTick(Math.floor(m.tickToBar(a) + 1e-9) + 1), ev);
+      }
+    };
+    this.ruler.addEventListener('pointermove', move);
+    this.ruler.addEventListener('pointerup', up);
+  }
+
   loopZone(x) {
     const loop = this.store.project.loop;
     if (!(loop.end > loop.start)) return 'outside';
@@ -511,6 +614,15 @@ export class Timeline {
       if (e.buttons) return;
       const rect = this.ruler.getBoundingClientRect();
       const x = e.clientX - rect.left;
+      const yy = e.clientY - rect.top;
+      if (yy >= LOOP_STRIP && yy < SEC_END) {
+        const hit = this.sectionAt(x);
+        const near = hit && (Math.abs(x - this.tickToX(hit.end)) <= 7 || Math.abs(x - this.tickToX(hit.start)) <= 7);
+        this.ruler.style.cursor = near ? 'ew-resize' : hit ? 'pointer' : 'crosshair';
+        this.ruler.title = hit ? `${hit.name} — click for options (copy, move, loop, rename…) · drag an edge to resize` : 'Drag to mark a song section';
+        return;
+      }
+      this.ruler.title = '';
       if (e.clientY - rect.top >= LOOP_STRIP) { this.ruler.style.cursor = 'pointer'; return; }
       const z = this.loopZone(x);
       this.ruler.style.cursor = z === 'start' || z === 'end' ? 'ew-resize' : z === 'inside' ? 'grab' : 'crosshair';
@@ -523,6 +635,7 @@ export class Timeline {
       const m = this.meter;
       const snap = this.store.ui.snap;
       if (y < LOOP_STRIP) { this.loopDrag(e, rect); return; }
+      if (y < SEC_END) { this.sectionDrag(e, rect); return; }
       const marker = this.meterMarkers.find((mk) => x >= mk.x && x <= mk.x + mk.w && y >= RULER_H - 17);
       if (marker) { this.onEditMeter(marker.bar); return; }
       const setPos = (cx) => this.engine.setPosition(m.snap(this.xToTick(cx - rect.left), snap === 'off' ? 'off' : 'beat'));
@@ -535,7 +648,7 @@ export class Timeline {
     });
     this.ruler.addEventListener('dblclick', (e) => {
       const rect = this.ruler.getBoundingClientRect();
-      if (e.clientY - rect.top < LOOP_STRIP) return;
+      if (e.clientY - rect.top < SEC_END) return;
       const bar = Math.floor(this.meter.tickToBar(this.xToTick(e.clientX - rect.left)));
       this.onEditMeter(bar);
     });
