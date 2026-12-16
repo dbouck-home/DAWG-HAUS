@@ -15,28 +15,21 @@ export const FX_INFO = {
   tremolo: { hue: 330, group: 'Motion', blurb: 'Pulses the volume, or swings the sound side to side.' },
 };
 
-const neon = (hue, l = 62, a = 1) => `hsla(${hue}, 95%, ${l}%, ${a})`;
+const neon = (hue, l = 62, a = 1) => `hsla(${hue}, 62%, ${l}%, ${a})`;
 const TAU = Math.PI * 2;
 
-/** Background: deep gradient, a perspective grid and a soft horizon glow (the "futuristic" look). */
-function backdrop(g, w, h, hue, t) {
+/** Background: a dark panel with faint reference lines, like a measuring screen. */
+function backdrop(g, w, h, hue) {
   const bg = g.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, `hsl(${hue}, 45%, 7%)`);
-  bg.addColorStop(1, `hsl(${(hue + 40) % 360}, 50%, 4%)`);
+  bg.addColorStop(0, `hsl(${hue}, 22%, 9%)`);
+  bg.addColorStop(1, `hsl(${hue}, 22%, 6%)`);
   g.fillStyle = bg;
   g.fillRect(0, 0, w, h);
-  const hy = h * 0.62;
-  const glow = g.createRadialGradient(w / 2, hy, 2, w / 2, hy, w * 0.6);
-  glow.addColorStop(0, neon(hue, 55, 0.18));
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, w, h);
-  g.strokeStyle = neon(hue, 60, 0.13);
+  g.strokeStyle = 'rgba(200, 220, 240, 0.06)';
   g.lineWidth = 1;
   g.beginPath();
-  for (let i = -8; i <= 8; i++) { g.moveTo(w / 2 + i * 6, hy); g.lineTo(w / 2 + i * w * 0.14, h); }
-  const scroll = (t * 0.35) % 1;
-  for (let k = 0; k < 6; k++) { const f = (k + scroll) / 6; const y = hy + (h - hy) * f * f; g.moveTo(0, y); g.lineTo(w, y); }
+  for (let i = 1; i < 4; i++) { const y = Math.round((h * i) / 4) + 0.5; g.moveTo(0, y); g.lineTo(w, y); }
+  for (let i = 1; i < 8; i++) { const x = Math.round((w * i) / 8) + 0.5; g.moveTo(x, 0); g.lineTo(x, h); }
   g.stroke();
 }
 
@@ -44,7 +37,7 @@ function glowLine(g, hue, width = 2, l = 65) {
   g.strokeStyle = neon(hue, l);
   g.lineWidth = width;
   g.shadowColor = neon(hue, 60);
-  g.shadowBlur = 10;
+  g.shadowBlur = 4;
   g.lineJoin = 'round';
   g.lineCap = 'round';
 }
@@ -63,7 +56,7 @@ function wave(g, w, h, cy, amp, fn) {
 export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
   const info = FX_INFO[type] || { hue: 200 };
   const hue = info.hue;
-  backdrop(g, w, h, hue, t);
+  backdrop(g, w, h, hue);
   const L = Math.max(0.08, Math.min(1, lvl));
   const cy = h * 0.45;
   g.save();
@@ -191,7 +184,7 @@ export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
       g.strokeStyle = neon(hue, 70, 0.5); g.lineWidth = 2;
       g.beginPath(); g.arc(0, 0, r * 0.85, spin, spin + 0.9); g.stroke();
       g.beginPath(); g.arc(0, 0, r * 0.6, spin + Math.PI, spin + Math.PI + 0.6); g.stroke();
-      g.fillStyle = neon(hue, 55); g.shadowColor = neon(hue, 60); g.shadowBlur = 12;
+      g.fillStyle = neon(hue, 55); g.shadowColor = neon(hue, 60); g.shadowBlur = 5;
       g.beginPath(); g.arc(0, 0, r * 0.26, 0, TAU); g.fill();
       noGlow(g);
       g.fillStyle = '#07090c'; g.beginPath(); g.arc(0, 0, r * 0.04, 0, TAU); g.fill();
@@ -208,7 +201,7 @@ export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
         g.fillRect(cx + Math.cos(a) * d, ry + Math.sin(a) * d * 0.55, 1.5, 1.5);
       }
       if (Math.random() < (p.pops ?? 0.35) * 0.25 * L) {
-        g.fillStyle = neon(50, 85, 0.9); g.shadowColor = neon(50, 70); g.shadowBlur = 14;
+        g.fillStyle = neon(50, 85, 0.9); g.shadowColor = neon(50, 70); g.shadowBlur = 6;
         const a = Math.random() * TAU, d = Math.random() * r;
         g.beginPath(); g.arc(cx + Math.cos(a) * d, ry + Math.sin(a) * d * 0.55, 3, 0, TAU); g.fill();
         noGlow(g);
@@ -257,7 +250,7 @@ export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
         const side = +p.pingpong ? (k % 2 ? 1 : -1) : 0;
         const y = cy + side * h * 0.16;
         g.fillStyle = neon(hue, 65, Math.min(1, amp + 0.1));
-        g.shadowColor = neon(hue, 60); g.shadowBlur = 14 * amp;
+        g.shadowColor = neon(hue, 60); g.shadowBlur = 5 * amp;
         g.beginPath(); g.arc(x, y, 3 + amp * h * 0.16, 0, TAU); g.fill();
       }
       noGlow(g);
@@ -276,7 +269,7 @@ export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
         const a = (1 - f) * (0.25 + 0.75 * L) * (1 - damp * f * 0.6);
         g.strokeStyle = neon(hue + f * 40, 65 - damp * 15 * f, a);
         g.lineWidth = 2 - f;
-        g.shadowColor = neon(hue, 60); g.shadowBlur = 10 * a;
+        g.shadowColor = neon(hue, 60); g.shadowBlur = 4 * a;
         g.beginPath(); g.ellipse(cx, y0, Math.max(0.1, rr), Math.max(0.1, rr * 0.42), 0, 0, TAU); g.stroke();
       }
       noGlow(g);
@@ -290,7 +283,7 @@ export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
         const x = w / 2 + Math.sin(t * rate * TAU) * w * 0.38 * depth;
         g.strokeStyle = neon(hue, 60, 0.35); g.lineWidth = 1;
         g.beginPath(); g.moveTo(w * 0.1, cy); g.lineTo(w * 0.9, cy); g.stroke();
-        g.fillStyle = neon(hue, 70); g.shadowColor = neon(hue, 60); g.shadowBlur = 16;
+        g.fillStyle = neon(hue, 70); g.shadowColor = neon(hue, 60); g.shadowBlur = 6;
         g.beginPath(); g.arc(x, cy, 5 + 5 * L, 0, TAU); g.fill();
         noGlow(g);
         g.fillStyle = neon(hue, 75, 0.7); g.font = '700 10px system-ui'; g.fillText('L', 6, cy + 4); g.fillText('R', w - 12, cy + 4);
@@ -308,9 +301,6 @@ export function drawFx(type, g, w, h, t, p = {}, lvl = 0.3, on = true) {
   }
   g.restore();
   if (!on) { g.fillStyle = 'rgba(8,10,14,0.65)'; g.fillRect(0, 0, w, h); g.fillStyle = '#9aa6b2'; g.font = '700 11px system-ui'; g.fillText('BYPASSED', w / 2 - 30, h / 2 + 4); }
-  // scanlines for a screen feel
-  g.fillStyle = 'rgba(0,0,0,0.12)';
-  for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
 }
 
 /** A canvas that keeps itself crisp on high-DPI screens. */

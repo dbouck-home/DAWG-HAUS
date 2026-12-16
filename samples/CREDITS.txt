@@ -37,4 +37,4 @@ see vendor/LAME-LICENSE.txt.
 
 
 FONTS
-Orbitron (Matt McInerney) and Exo 2 (Natanael Gama), SIL Open Font License 1.1 — see fonts/OFL-*.txt. Free to use, bundle and sell with the app.
+Exo 2 (Natanael Gama), SIL Open Font License 1.1 — see fonts/OFL-Exo2.txt. Free to use, bundle and sell with the app.

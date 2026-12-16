@@ -1,8 +1,8 @@
 // DAWG HAUS service worker: caches the app so it opens offline.
 // Bump VERSION whenever files change so users get the update.
-const VERSION = 'dawghaus-v1.8.0';
+const VERSION = 'dawghaus-v1.8.1';
 const FILES = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/future.css', 'fonts/exo-2-latin-400-normal.woff2', 'fonts/exo-2-latin-500-normal.woff2', 'fonts/exo-2-latin-600-normal.woff2', 'fonts/exo-2-latin-700-normal.woff2', 'fonts/orbitron-latin-500-normal.woff2', 'fonts/orbitron-latin-700-normal.woff2', 'fonts/orbitron-latin-800-normal.woff2',
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/future.css', 'fonts/exo-2-latin-500-normal.woff2', 'fonts/exo-2-latin-600-normal.woff2', 'fonts/exo-2-latin-700-normal.woff2',
   'js/main.js', 'js/timing.js', 'js/store.js', 'js/storage.js', 'js/project.js', 'js/midi.js',
   'js/audio/engine.js', 'js/audio/synth.js', 'js/audio/presets.js', 'js/audio/sampler.js', 'js/audio/growl.js', 'js/audio/drums.js', 'js/audio/effects.js', 'js/audio/worklets.js', 'js/audio/sampleinst.js', 'js/audio/audition.js', 'js/audio/bend.js', 'js/audio/analyze.js', 'js/ui/tuner.js', 'js/ui/chords.js', 'js/ui/bendwheel.js', 'js/audio/fxsynth.js', 'js/audio/layer.js', 'js/audio/audioedit.js', 'js/loudness.js', 'js/zip.js', 'js/structure.js', 'js/midiimport.js', 'js/audio/melody.js', 'js/settings.js', 'js/backup.js', 'js/license.js', 'js/ui/help.js', 'js/ui/fxviz.js', 'js/midifile.js', 'js/export.js', 'js/mp3worker.js', 'vendor/lame.min.js', 'js/automation.js',
   'js/ui/dom.js', 'js/ui/timeline.js', 'js/ui/tracks.js', 'js/ui/pianoroll.js', 'js/ui/dock.js', 'js/ui/drumeditor.js', 'js/ui/fxpanel.js', 'js/ui/autolanes.js', 'samples/index.json',
