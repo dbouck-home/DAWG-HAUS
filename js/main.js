@@ -85,7 +85,7 @@ async function boot() {
   }
   const instPanel = new InstrumentPanel({ store, engine, root: $('inst-root') });
   instPanel.onShowEffects = () => dock.show('effects');
-  const fxPanel = new FxPanel({ store, root: $('fx-root'), onAutomate: (trackId, target) => { headers.showAutomation(trackId, target); } });
+  const fxPanel = new FxPanel({ store, engine, root: $('fx-root'), onAutomate: (trackId, target) => { headers.showAutomation(trackId, target); } });
   Object.assign(store.ui, { showTempo: false });
   const liveTrackId = () => { const t = store.selectedTrack(); return t && t.type !== 'audio' ? t.id : null; };
   const onscreenKb = new OnscreenKeyboard({ store, engine, root: $('kb-root'), liveTrack: liveTrackId });
@@ -2106,7 +2106,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '1.6.1'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.7.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }
