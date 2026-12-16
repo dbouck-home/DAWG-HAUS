@@ -79,6 +79,78 @@ function impulse(ctx, seconds, damping, predelay) {
   return buf;
 }
 
+// ---------------- lo-fi vinyl noise ----------------
+const vinylBufs = new Map();
+/** A looping stereo bed of vinyl surface noise: soft crackle (kind 'crackle') or sparse big pops and scratches ('pops'). */
+function vinylNoise(ctx, kind) {
+  const key = `${kind}:${ctx.sampleRate}`;
+  if (vinylBufs.has(key)) return vinylBufs.get(key);
+  const sr = ctx.sampleRate;
+  const secs = kind === 'pops' ? 11 : 7;
+  const len = Math.round(secs * sr);
+  const buf = ctx.createBuffer(2, len, sr);
+  const rnd = (() => { let x = kind === 'pops' ? 777 : 4242; return () => { x = (x * 48271) % 2147483647; return x / 2147483647; }; })();
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    if (kind === 'crackle') {
+      // fine dust ticks plus a faint warm hiss
+      let hs = 0;
+      for (let i = 0; i < len; i++) { hs = 0.85 * hs + 0.15 * (rnd() * 2 - 1); d[i] = hs * 0.025; }
+      for (let k = 0; k < 900; k++) {
+        const at = Math.floor(rnd() * (len - 200));
+        const a = (0.08 + rnd() * 0.35) * (rnd() < 0.5 ? -1 : 1);
+        const w = 1 + rnd() * 3;
+        for (let j = 0; j < w * 6; j++) d[at + j] += a * Math.exp(-j / w) * (j % 2 ? -0.6 : 1);
+      }
+    } else {
+      // a few loud pops (a crisp click with a little thump after) …
+      for (let k = 0; k < 16; k++) {
+        const at = Math.floor(rnd() * (len - sr * 0.05));
+        const a = (0.6 + rnd() * 0.4) * (rnd() < 0.5 ? -1 : 1);
+        for (let j = 0; j < sr * 0.03; j++) {
+          const t = j / sr;
+          d[at + j] += a * (Math.exp(-t / 0.0006) * (j % 2 ? -0.7 : 1) + 0.35 * Math.sin(2 * Math.PI * 70 * t) * Math.exp(-t / 0.01));
+        }
+      }
+      // … and scratches: a quick run of clicks swept by a scratch across the groove (once per record turn)
+      for (let k = 0; k < 5; k++) {
+        const at = Math.floor(rnd() * (len - sr * 0.4));
+        const dur = 0.12 + rnd() * 0.18;
+        let lp = 0;
+        for (let j = 0; j < sr * dur; j++) {
+          const t = j / sr;
+          const env = Math.sin(Math.PI * t / dur) ** 2;
+          lp += 0.35 * ((rnd() * 2 - 1) - lp);
+          let v = lp * 0.35 * env;
+          if (rnd() < 0.004) v += (rnd() < 0.5 ? -1 : 1) * 0.5 * env;
+          d[at + j] += v;
+        }
+      }
+    }
+    // shared one-pole lowpass so nothing is harsh
+    let y = 0;
+    const k = kind === 'pops' ? 0.55 : 0.45;
+    for (let i = 0; i < len; i++) { y += k * (d[i] - y); d[i] = y; }
+    // crossfade the loop seam
+    const xf = Math.round(0.1 * sr);
+    for (let i = 0; i < xf; i++) { const g = i / xf; d[i] = d[i] * g + d[len - xf + i] * (1 - g); }
+  }
+  vinylBufs.set(key, buf);
+  return buf;
+}
+
+function bitCurve(bits) {
+  const n = 8192;
+  const c = new Float32Array(n);
+  const steps = Math.pow(2, bits - 1);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const sat = Math.tanh(x * 1.4) / Math.tanh(1.4); // a little tape-style saturation first
+    c[i] = bits >= 16 ? sat : Math.round(sat * steps) / steps;
+  }
+  return c;
+}
+
 // ---------------- effect definitions ----------------
 
 const KEY_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -442,6 +514,104 @@ export const FX_TYPES = {
     },
   },
 
+  lofi: {
+    name: 'Lo-Fi / Vinyl',
+    params: [
+      { key: 'age', label: 'Age (worn sound)', min: 0, max: 1, step: 0.01, def: 0.55 },
+      { key: 'bits', label: 'Bit depth', min: 4, max: 16, step: 1, def: 10 },
+      { key: 'wobble', label: 'Wow & flutter', min: 0, max: 1, step: 0.01, def: 0.35 },
+      { key: 'crackle', label: 'Crackle', min: 0, max: 1, step: 0.01, def: 0.4 },
+      { key: 'pops', label: 'Pops & scratches', min: 0, max: 1, step: 0.01, def: 0.35 },
+      { key: 'mono', label: 'Width', type: 'select', options: [['stereo', 'Stereo'], ['narrow', 'Narrow'], ['mono', 'Mono (old record)']], def: 'narrow' },
+      { key: 'mix', label: 'Mix', min: 0, max: 1, step: 0.01, def: 1 },
+    ],
+    create(ctx) {
+      const input = ctx.createGain();
+      const output = ctx.createGain();
+      // worn sound: narrow band, saturate, quantize
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.Q.value = 0.6;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.9;
+      const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.Q.value = 0.5;
+      const mid = ctx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1200; mid.Q.value = 0.8;
+      const ws = ctx.createWaveShaper(); ws.oversample = 'none';
+      const pre = ctx.createGain();
+      // wow (slow pitch sway) and flutter (fast wobble) via a modulated delay
+      const dl = ctx.createDelay(0.1); dl.delayTime.value = 0.012;
+      const wow = lfo(ctx, 0.55, 0);
+      const flut = lfo(ctx, 6.3, 0);
+      wow.gain.connect(dl.delayTime); flut.gain.connect(dl.delayTime);
+      // width: mix each side toward the middle
+      const split = ctx.createChannelSplitter(2);
+      const merge = ctx.createChannelMerger(2);
+      const ll = ctx.createGain(), rr = ctx.createGain(), lr = ctx.createGain(), rl = ctx.createGain();
+      const wet = ctx.createGain();
+      input.connect(pre).connect(ws).connect(hp).connect(mid).connect(lp).connect(lp2).connect(dl).connect(split);
+      split.connect(ll, 0).connect(merge, 0, 0); split.connect(lr, 0).connect(merge, 0, 1);
+      split.connect(rr, 1).connect(merge, 0, 1); split.connect(rl, 1).connect(merge, 0, 0);
+      const wetSum = ctx.createGain(); // processed music + record noise
+      merge.connect(wet).connect(wetSum);
+      const pair = mixPair(ctx, input, output, ctx.createGain(), wetSum);
+      // record noise, only while sound is coming in (fades out ~1 s after the music stops)
+      const env = ctx.createWaveShaper();
+      env.curve = (() => { const c = new Float32Array(1025); for (let i = 0; i < c.length; i++) { const x = Math.abs((i / 1024) * 2 - 1); c[i] = Math.min(1, x * 60); } return c; })();
+      const envLp = ctx.createBiquadFilter(); envLp.type = 'lowpass'; envLp.frequency.value = 1.5;
+      const envSum = ctx.createGain(); envSum.channelCount = 1; envSum.channelCountMode = 'explicit';
+      input.connect(envSum).connect(env).connect(envLp);
+      const gate = ctx.createGain(); gate.gain.value = 0;
+      envLp.connect(gate.gain);
+      const mk = (kind) => {
+        const src = ctx.createBufferSource(); src.buffer = vinylNoise(ctx, kind); src.loop = true;
+        const g = ctx.createGain(); src.connect(g).connect(gate); src.start(ctx.currentTime, Math.random() * 3);
+        return { src, g };
+      };
+      const crack = mk('crackle'), pops = mk('pops');
+      const noiseOut = ctx.createGain();
+      gate.connect(noiseOut).connect(wetSum);
+      let age = 0.55, wob = 0.35, mono = 'narrow';
+      const applyAge = () => {
+        const t = ctx.currentTime;
+        hp.frequency.setTargetAtTime(40 + age * age * 360, t, 0.02);
+        lp.frequency.setTargetAtTime(16000 * Math.pow(3200 / 16000, age), t, 0.02);
+        lp2.frequency.setTargetAtTime(19000 * Math.pow(5000 / 19000, age), t, 0.02);
+        mid.gain.setTargetAtTime(age * 4, t, 0.02);
+        pre.gain.setTargetAtTime(1 + age * 1.2, t, 0.02);
+        // undo the saturator's gain so turning the effect on doesn't make the track louder
+        wet.gain.setTargetAtTime(0.85 / ((1 + age * 1.2) * 1.58), t, 0.02);
+      };
+      const applyWob = () => {
+        const t = ctx.currentTime;
+        wow.gain.gain.setTargetAtTime(wob * 0.0026, t, 0.02);
+        flut.gain.gain.setTargetAtTime(wob * 0.00018, t, 0.02);
+      };
+      const applyWidth = () => {
+        const x = mono === 'mono' ? 0.5 : mono === 'narrow' ? 0.25 : 0;
+        const t = ctx.currentTime;
+        ll.gain.setTargetAtTime(1 - x, t, 0.02); rr.gain.setTargetAtTime(1 - x, t, 0.02);
+        lr.gain.setTargetAtTime(x, t, 0.02); rl.gain.setTargetAtTime(x, t, 0.02);
+      };
+      applyAge(); applyWob(); applyWidth();
+      return {
+        input, output,
+        set(k, v) {
+          const t = ctx.currentTime;
+          if (k === 'age') { age = v; applyAge(); }
+          if (k === 'bits') ws.curve = bitCurve(v);
+          if (k === 'wobble') { wob = v; applyWob(); }
+          if (k === 'crackle') crack.g.gain.setTargetAtTime(v * v * 0.9, t, 0.02);
+          if (k === 'pops') pops.g.gain.setTargetAtTime(v * v * 0.95, t, 0.02);
+          if (k === 'mono') { mono = v; applyWidth(); }
+          if (k === 'mix') setMix(ctx, pair, v);
+        },
+        automatable: (k) => ({
+          crackle: { param: crack.g.gain, map: (v) => v * v * 0.9 },
+          pops: { param: pops.g.gain, map: (v) => v * v * 0.95 },
+          mix: mixAuto(pair),
+        })[k] || null,
+        dispose() { try { crack.src.stop(); pops.src.stop(); wow.osc.stop(); flut.osc.stop(); } catch { /* ignore */ } },
+      };
+    },
+  },
+
   tremolo: {
     name: 'Tremolo / Auto-pan',
     params: [
@@ -492,7 +662,7 @@ export const FX_TYPES = {
   },
 };
 
-export const FX_ORDER = ['autotune', 'eq', 'compressor', 'distortion', 'filter', 'chorus', 'phaser', 'delay', 'reverb', 'tremolo'];
+export const FX_ORDER = ['autotune', 'eq', 'compressor', 'distortion', 'filter', 'lofi', 'chorus', 'phaser', 'delay', 'reverb', 'tremolo'];
 
 export function fxDefaults(type) {
   const out = {};

@@ -105,6 +105,17 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.5.1
+- **Lo-Fi / Vinyl effect** (Effects → + Add effect). It makes any track, bus or the master sound like a worn record:
+  - **Age:** narrower, duller and more saturated sound
+  - **Bit depth**
+  - **Wow & flutter:** pitch wobble
+  - **Crackle**, and **Pops & scratches**
+  - **Width:** stereo, narrow or mono
+  - **Mix**
+
+  Turning it on doesn't change the volume. The crackle only plays while sound is coming in and fades out about a second after the music stops.
+
 ## New in 1.5.0 — files in and out
 - **Import MIDI files.** You can import a .mid file three ways: **Add Track → MIDI file**, **Songs → Open MIDI file…**, or drag it onto the window.
   - Every part becomes its own track with the closest instrument; channel 10 becomes a drum track.
