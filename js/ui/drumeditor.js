@@ -177,7 +177,7 @@ export class BeatEditor {
     const g = setup(this.gridCanvas, W, H, dpr);
     this.gridCanvas.style.left = `${x0}px`;
     this.gridCanvas.style.top = `${y0}px`;
-    g.fillStyle = '#14171c';
+    g.fillStyle = '#0d131d';
     g.fillRect(0, 0, W, H);
     const playRel = this.engine.currentTick() - c.start;
     rows.forEach((pad, ri) => {
@@ -192,7 +192,7 @@ export class BeatEditor {
         const onBeat = bbt.tickInBeat < 1;
         const beatIdx = bbt.beat;
         const shadeBeat = Math.floor(beatIdx) % 2 === 1;
-        g.fillStyle = shadeBeat ? '#20242c' : '#252a33';
+        g.fillStyle = shadeBeat ? '#20242c' : '#18243a';
         if (pad.note === this.selRow) g.fillStyle = shadeBeat ? '#262c38' : '#2c3340';
         g.fillRect(x + 1, y + 2, Math.max(2, w - 2), ROW_H - 4);
         const n = this.noteIn(cell, pad.note);
@@ -203,11 +203,11 @@ export class BeatEditor {
           if (n.v >= 120) { g.fillStyle = '#fff'; g.fillRect(x + 2, y + 3, Math.max(2, w - 4), 3); }
         }
         if (playRel >= cell.t && playRel < cell.t + cell.len && this.engine.playing) {
-          g.fillStyle = 'rgba(255,255,255,0.12)';
+          g.fillStyle = 'rgba(150,210,255,0.12)';
           g.fillRect(x, y, w, ROW_H);
         }
         if (cell.barStart || onBeat) {
-          g.fillStyle = cell.barStart ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.1)';
+          g.fillStyle = cell.barStart ? 'rgba(255,255,255,0.35)' : 'rgba(150,210,255,0.1)';
           g.fillRect(x, y, 1, ROW_H);
         }
       }
@@ -215,7 +215,7 @@ export class BeatEditor {
 
     // ruler
     const r = setup(this.rulerCanvas, W, RULER_H, dpr);
-    r.fillStyle = '#181b21'; r.fillRect(0, 0, W, RULER_H);
+    r.fillStyle = '#101826'; r.fillRect(0, 0, W, RULER_H);
     r.font = '11px system-ui, sans-serif';
     r.textBaseline = 'middle';
     let stepInBar = 0;
@@ -247,7 +247,7 @@ export class BeatEditor {
       const lit = this.lit === pad.note;
       k.fillStyle = lit ? '#7bafd4' : sel ? '#2c3340' : '#1e222a';
       k.fillRect(0, y + 1, NAMES_W, ROW_H - 2);
-      k.fillStyle = sel ? color : '#3a414e';
+      k.fillStyle = sel ? color : '#29394f';
       k.fillRect(0, y + 1, 3, ROW_H - 2);
       k.fillStyle = lit ? '#111' : '#e6e8ec';
       k.fillText(pad.name, 10, y + ROW_H / 2);
@@ -255,8 +255,8 @@ export class BeatEditor {
 
     // velocity lane (selected row)
     const v = setup(this.velCanvas, W, VEL_H, dpr);
-    v.fillStyle = '#14171c'; v.fillRect(0, 0, W, VEL_H);
-    v.fillStyle = '#20252d';
+    v.fillStyle = '#0d131d'; v.fillRect(0, 0, W, VEL_H);
+    v.fillStyle = '#152030';
     for (const f of [0.25, 0.5, 0.75]) v.fillRect(0, Math.round(VEL_H * f), W, 1);
     for (const cell of cells) {
       const n = this.noteIn(cell, this.selRow);

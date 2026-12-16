@@ -218,10 +218,10 @@ export class PianoRoll {
     for (let r = firstRow; r <= lastRow && r < 128; r++) {
       const p = 127 - r;
       const y = r * this.rowH - y0;
-      if (scale) g.fillStyle = p % 12 === tonic ? '#1f2c3a' : scale.includes(p % 12) ? '#1c232c' : '#121418';
-      else g.fillStyle = BLACK.has(p % 12) ? '#15181d' : '#1b1f26';
+      if (scale) g.fillStyle = p % 12 === tonic ? '#1f2c3a' : scale.includes(p % 12) ? '#14202e' : '#0a0f17';
+      else g.fillStyle = BLACK.has(p % 12) ? '#0e141e' : '#121b28';
       g.fillRect(0, y, W, this.rowH);
-      g.fillStyle = p % 12 === 0 ? '#323a47' : '#20252d';
+      g.fillStyle = p % 12 === 0 ? '#223348' : '#152030';
       g.fillRect(0, y + this.rowH - 1, W, 1);
     }
     // time lines
@@ -267,7 +267,7 @@ export class PianoRoll {
         g.shadowBlur = 0;
         g.stroke();
         // faint outline of where the note started, so the written pitch is still clear
-        g.strokeStyle = 'rgba(255,255,255,0.18)';
+        g.strokeStyle = 'rgba(150,210,255,0.18)';
         g.setLineDash([2, 3]);
         g.strokeRect(x + 0.5, y + 1, w - 1, this.rowH - 2);
         g.setLineDash([]);
@@ -296,7 +296,7 @@ export class PianoRoll {
 
     // ruler
     const r = setup(this.rulerCanvas, W, RULER_H, dpr);
-    r.fillStyle = '#181b21'; r.fillRect(0, 0, W, RULER_H);
+    r.fillStyle = '#101826'; r.fillRect(0, 0, W, RULER_H);
     this.drawTimeLines(r, m, c.start, t0, t1, x0, ppt, RULER_H, false);
     if (endX < W) { r.fillStyle = 'rgba(0,0,0,0.35)'; r.fillRect(Math.max(0, endX), 0, W, RULER_H); }
 
@@ -309,11 +309,11 @@ export class PianoRoll {
       const y = row * this.rowH - y0;
       const black = BLACK.has(p % 12);
       const lit = this.litKeys.has(p);
-      k.fillStyle = lit ? '#7bafd4' : black ? '#22262d' : '#d9dde4';
+      k.fillStyle = lit ? '#7bafd4' : black ? '#16212f' : '#d9dde4';
       k.fillRect(0, y, KEYS_W, this.rowH);
-      if (black && !lit) { k.fillStyle = '#d9dde4'; k.fillRect(KEYS_W - 12, y, 12, this.rowH); k.fillStyle = '#22262d'; k.fillRect(0, y + 1, KEYS_W - 12, this.rowH - 2); }
+      if (black && !lit) { k.fillStyle = '#d9dde4'; k.fillRect(KEYS_W - 12, y, 12, this.rowH); k.fillStyle = '#16212f'; k.fillRect(0, y + 1, KEYS_W - 12, this.rowH - 2); }
       k.fillStyle = 'rgba(0,0,0,0.25)'; k.fillRect(0, y + this.rowH - 1, KEYS_W, 1);
-      if (p % 12 === 0) { k.fillStyle = '#333'; k.fillText(noteName(p), 4, y + this.rowH / 2); }
+      if (p % 12 === 0) { k.fillStyle = '#24324a'; k.fillText(noteName(p), 4, y + this.rowH / 2); }
       if (scale?.includes(p % 12) && this.rowH >= 6) {
         k.fillStyle = p % 12 === tonic ? '#2f7fc0' : '#7bafd4';
         k.beginPath(); k.arc(KEYS_W - 5, y + this.rowH / 2, Math.min(2.5, this.rowH / 3), 0, Math.PI * 2); k.fill();
@@ -322,8 +322,8 @@ export class PianoRoll {
 
     // velocity lane
     const v = setup(this.velCanvas, W, VEL_H, dpr);
-    v.fillStyle = '#14171c'; v.fillRect(0, 0, W, VEL_H);
-    v.fillStyle = '#20252d';
+    v.fillStyle = '#0d131d'; v.fillRect(0, 0, W, VEL_H);
+    v.fillStyle = '#152030';
     for (const f of [0.25, 0.5, 0.75]) v.fillRect(0, Math.round(VEL_H * f), W, 1);
     for (const n of notes) {
       const x = n.t * ppt - x0;
@@ -349,11 +349,11 @@ export class PianoRoll {
       const bx = (bs - clipStart) * ppt - x0;
       // fine grid
       if (full && this.grid !== 'off' && this.grid * ppt >= 5) {
-        g.fillStyle = 'rgba(255,255,255,0.035)';
+        g.fillStyle = 'rgba(150,210,255,0.035)';
         for (let t = this.grid; t < seg.barTicks - 1; t += this.grid) g.fillRect(Math.round(bx + t * ppt), 0, 1, H);
       }
       if (seg.beatTicks * ppt >= 6) {
-        g.fillStyle = full ? 'rgba(255,255,255,0.08)' : '#3a414e';
+        g.fillStyle = full ? 'rgba(150,210,255,0.08)' : '#29394f';
         for (let b = 1; b < seg.num; b++) {
           const x = Math.round(bx + b * seg.beatTicks * ppt);
           if (full) g.fillRect(x, 0, 1, H); else g.fillRect(x, H - 6, 1, 6);

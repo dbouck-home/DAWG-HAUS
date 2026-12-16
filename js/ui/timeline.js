@@ -293,11 +293,11 @@ export class Timeline {
       if (bt > lastTick) break;
       const bx = bt * ppt - x0;
       const barW = seg.barTicks * ppt;
-      if (bar % 2 === 1) { g.fillStyle = 'rgba(255,255,255,0.018)'; g.fillRect(bx, 0, barW, lanesH); }
+      if (bar % 2 === 1) { g.fillStyle = 'rgba(150,210,255,0.018)'; g.fillRect(bx, 0, barW, lanesH); }
       // subdivisions
       const sub = typeof snap === 'number' && snap < seg.beatTicks ? snap : null;
       if (sub && sub * ppt >= 6) {
-        g.strokeStyle = 'rgba(255,255,255,0.035)';
+        g.strokeStyle = 'rgba(150,210,255,0.035)';
         g.beginPath();
         for (let t = sub; t < seg.barTicks; t += sub) {
           if (t % seg.beatTicks === 0) continue;
@@ -309,11 +309,11 @@ export class Timeline {
         const groupStarts = groupStartSet(seg);
         for (let b = 1; b < seg.num; b++) {
           const x = Math.round(bx + b * seg.beatTicks * ppt) + 0.5;
-          g.strokeStyle = groupStarts.has(b) ? 'rgba(255,255,255,0.11)' : 'rgba(255,255,255,0.06)';
+          g.strokeStyle = groupStarts.has(b) ? 'rgba(150,210,255,0.11)' : 'rgba(150,210,255,0.06)';
           g.beginPath(); g.moveTo(x, 0); g.lineTo(x, lanesH); g.stroke();
         }
       }
-      g.strokeStyle = 'rgba(255,255,255,0.16)';
+      g.strokeStyle = 'rgba(150,210,255,0.16)';
       g.beginPath(); g.moveTo(Math.round(bx) + 0.5, 0); g.lineTo(Math.round(bx) + 0.5, lanesH); g.stroke();
     }
     if (p.loop.enabled) {
@@ -346,7 +346,7 @@ export class Timeline {
       r.strokeStyle = '#4a5260';
       r.beginPath(); r.moveTo(Math.round(bx) + 0.5, SEC_END); r.lineTo(Math.round(bx) + 0.5, RH); r.stroke();
       if (seg.beatTicks * ppt >= 7) {
-        r.strokeStyle = '#2f3540';
+        r.strokeStyle = '#203044';
         r.beginPath();
         for (let b = 1; b < seg.num; b++) {
           const x = Math.round(bx + b * seg.beatTicks * ppt) + 0.5; r.moveTo(x, RH - 6); r.lineTo(x, RH);
@@ -410,9 +410,9 @@ export class Timeline {
   // ---------- loop strip ----------
   drawLoopStrip(r, w, x0, ppt, loop) {
     const H = LOOP_STRIP;
-    r.fillStyle = '#0f1216';
+    r.fillStyle = '#0a1019';
     r.fillRect(0, 0, w, H);
-    r.fillStyle = '#2a303a';
+    r.fillStyle = '#1c2a3d';
     r.fillRect(0, H - 1, w, 1);
     const has = loop.end > loop.start;
     const lx = loop.start * ppt - x0;
@@ -426,7 +426,7 @@ export class Timeline {
     }
     const on = loop.enabled;
     // region
-    r.fillStyle = on ? '#7bafd4' : '#3a404c';
+    r.fillStyle = on ? '#7bafd4' : '#28384f';
     r.beginPath();
     r.roundRect ? r.roundRect(lx, 2, lw, H - 4, 5) : r.rect(lx, 2, lw, H - 4);
     r.fill();
@@ -438,7 +438,7 @@ export class Timeline {
     }
     // grab handles at both ends
     for (const hx of [lx, lx + lw - 8]) {
-      r.fillStyle = on ? '#3a72a0' : '#252a33';
+      r.fillStyle = on ? '#3a72a0' : '#18243a';
       r.fillRect(hx, 2, 8, H - 4);
       r.fillStyle = on ? '#e6f2fa' : '#8b93a3';
       r.fillRect(hx + 2.5, 6, 1, H - 12);
@@ -459,9 +459,9 @@ export class Timeline {
   // ---------- song sections ----------
   drawSections(r, w, x0, ppt, sections) {
     const y = LOOP_STRIP, H = SEC_STRIP;
-    r.fillStyle = '#13161b';
+    r.fillStyle = '#0c121c';
     r.fillRect(0, y, w, H);
-    r.fillStyle = '#2a303a';
+    r.fillStyle = '#1c2a3d';
     r.fillRect(0, y + H - 1, w, 1);
     r.font = '600 11px system-ui, sans-serif';
     r.textBaseline = 'middle';

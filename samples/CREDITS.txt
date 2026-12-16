@@ -34,3 +34,7 @@ Software
 --------
 MP3 export uses the LAME MP3 encoder (lamejs JavaScript port), licensed under the GNU LGPL —
 see vendor/LAME-LICENSE.txt.
+
+
+FONTS
+Orbitron (Matt McInerney) and Exo 2 (Natanael Gama), SIL Open Font License 1.1 — see fonts/OFL-*.txt. Free to use, bundle and sell with the app.

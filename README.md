@@ -105,6 +105,11 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.8.0 — futuristic look
+- New theme across the whole app: deep space-blue backgrounds, glass panels, neon Carolina-blue glows and a slow light sweeping along the top bar.
+- Orbitron for the logo, position display, BPM, tabs and window titles; Exo 2 for everything else. Both fonts are bundled, so they work offline, and both are free under the SIL Open Font License.
+- Glowing play, record and playhead; angled transport buttons; glossy clips; neon level meters; restyled mixer, menus, windows and scrollbars. The editor grids are tinted blue to match.
+
 ## New in 1.7.0 — animated effects
 - **＋ Add effect** opens a gallery. Each effect is a card with a moving neon picture of what it does, a style tag (Voice, Tone, Dynamics, Grit, Space, Motion) and a one-line description.
 - Each effect in the chain has a live animated screen that follows its knobs and moves with the music while it plays. For example, Delay shows bouncing echoes, Reverb shows rings spreading through a room, and Lo-Fi / Vinyl shows a spinning record with dust and pops. A bypassed effect's screen goes grey.
