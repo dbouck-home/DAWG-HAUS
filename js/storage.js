@@ -2,14 +2,18 @@
 const DB_NAME = 'bendawmin'; // original name kept so songs made in earlier versions stay
 const STORE = 'projects';
 const AUDIO = 'audio'; // recorded audio: { id, sampleRate, data: Float32Array }
+const VERSIONS = 'versions'; // automatic backups: { id, projectId, ts, name, reason, project }
+const HANDLES = 'handles'; // saved folder handles (the sync & backup folder)
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
       if (!db.objectStoreNames.contains(AUDIO)) db.createObjectStore(AUDIO, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(VERSIONS)) db.createObjectStore(VERSIONS, { keyPath: 'id' }).createIndex('project', 'projectId');
+      if (!db.objectStoreNames.contains(HANDLES)) db.createObjectStore(HANDLES, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -35,9 +39,9 @@ function reqP(req) {
   });
 }
 
-export async function saveProject(project) {
+export async function saveProject(project, { keepModified = false } = {}) {
   const copy = JSON.parse(JSON.stringify(project));
-  copy.modified = Date.now();
+  if (!keepModified || !copy.modified) copy.modified = Date.now();
   await tx('readwrite', (s) => reqP(s.put(copy)));
   localStorage.setItem('bendawmin:last', project.id);
   return copy.modified;
@@ -97,6 +101,22 @@ export function lastProjectId() {
   try { return localStorage.getItem('bendawmin:last'); } catch { return null; }
 }
 
+// ---------- automatic backups (earlier versions of each song) ----------
+export async function saveVersion(rec) { await tx('readwrite', (s) => reqP(s.put(rec)), VERSIONS); }
+export async function loadVersion(id) { return tx('readonly', (s) => reqP(s.get(id)), VERSIONS); }
+export async function deleteVersion(id) { await tx('readwrite', (s) => reqP(s.delete(id)), VERSIONS); }
+/** Newest first, without the song data (for lists). */
+export async function listVersions(projectId) {
+  const all = await tx('readonly', (s) => reqP(s.index('project').getAll(projectId)), VERSIONS);
+  return (all || []).map((v) => ({ id: v.id, projectId: v.projectId, ts: v.ts, name: v.name, reason: v.reason, tracks: v.project?.tracks?.length || 0 })).sort((a, b) => b.ts - a.ts);
+}
+export async function countAllVersions() { return tx('readonly', (s) => reqP(s.count()), VERSIONS); }
+
+// ---------- saved folder handles ----------
+export async function putHandle(id, handle) { await tx('readwrite', (s) => reqP(s.put({ id, handle })), HANDLES); }
+export async function getHandle(id) { return (await tx('readonly', (s) => reqP(s.get(id)), HANDLES))?.handle || null; }
+export async function deleteHandle(id) { await tx('readwrite', (s) => reqP(s.delete(id)), HANDLES); }
+
 // ---------- recorded audio ----------
 export async function saveAudio(rec) {
   await tx('readwrite', (s) => reqP(s.put(rec)), AUDIO);
@@ -140,18 +160,27 @@ export async function importEmbeddedAudio(data) {
   delete data.__audio;
 }
 
-/** Download the project as a .dawghaus file (to move between computers). Recordings are included. */
-export async function exportProjectFile(project) {
+/** The song as a self-contained .dawghaus file (recordings included). */
+export async function projectFileText(project) {
   const out = JSON.parse(JSON.stringify(project));
   out.__audio = [];
   for (const id of audioIdsOf(project)) {
     const a = await loadAudio(id);
     if (a) out.__audio.push({ id, sampleRate: a.sampleRate, pcm: f32ToB64(a.data) });
   }
-  const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+  return JSON.stringify(out);
+}
+
+export function fileNameFor(project) {
+  return `${(project.name || 'song').replace(/[^\w\- ]+/g, '').trim() || 'song'}.dawghaus`;
+}
+
+/** Download the project as a .dawghaus file (to move between computers). Recordings are included. */
+export async function exportProjectFile(project) {
+  const blob = new Blob([await projectFileText(project)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${(project.name || 'song').replace(/[^\w\- ]+/g, '').trim() || 'song'}.dawghaus`;
+  a.download = fileNameFor(project);
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

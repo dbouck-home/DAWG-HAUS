@@ -12,6 +12,11 @@ import { buildMidiFile, midiTrackCount } from './midifile.js';
 import { renderSong, encodeWav, encodeMp3, normalize, download, songEndTick, peakOf } from './export.js';
 import { integratedLufs, applyGain, limit } from './loudness.js';
 import { makeZip } from './zip.js';
+import { settings, saveSettings, freshProject, DEFAULTS } from './settings.js';
+import { snapshot, writeSongToFolder, syncFolder, folderState, folderHandle, pickFolder, reconnectFolder, forgetFolder, folderSupported, folderSongDeleted, deviceName } from './backup.js';
+import { LICENSE_MODE, TRIAL_DAYS, currentLicense, registerKey, removeKey, allowed, shouldNag, trialDaysLeft } from './license.js';
+import { openHelp, startTour } from './ui/help.js';
+import { listVersions, loadVersion, countAllVersions, projectFileText, fileNameFor } from './storage.js';
 import { parseMidi, midiParts, keyFromSig } from './midiimport.js';
 import { melodyToNotes } from './audio/melody.js';
 import { songKey, diatonic } from './ui/chords.js';
@@ -36,11 +41,23 @@ const $ = (id) => document.getElementById(id);
 async function boot() {
   let project = null;
   // start on an empty, unsaved song and show the Songs list, so you pick what to open
-  project = newProject();
+  project = freshProject();
   const store = new Store(project);
   store.unsavedBlank = true;
   const engine = new Engine(() => store.project);
+  // after every save: keep an automatic backup now and then, and copy the song to the sync folder
+  const rawSave = store.saveNow.bind(store);
+  let folderTimer = null;
+  store.saveNow = async () => {
+    await rawSave();
+    if (store.saveStatus !== 'saved' || store.unsavedBlank) return;
+    const p = store.project;
+    snapshot(p).catch((e) => console.warn('backup failed', e));
+    clearTimeout(folderTimer);
+    folderTimer = setTimeout(() => { if (store.project.id === p.id) writeSongToFolder(store.project).then(updateSyncBadge); }, 15000);
+  };
   Object.assign(store.ui, { dockOpen: false, dockTab: 'pianoroll', dockHeight: 340 });
+  Object.assign(store.ui, { octave: settings.octave, kbVelocity: settings.kbVelocity, bendRange: settings.bendRange, snap: settings.snap, pxPerQuarter: settings.zoom });
   const timeline = new Timeline({
     store, engine, onEditMeter: (bar) => meterDialog(bar), onOpenClip: (id) => openClip(id),
     onSectionMenu: (sec, e) => sectionMenu(sec, e),
@@ -613,7 +630,9 @@ async function boot() {
   };
 
   // ---------- export ----------
-  $('btn-export').onclick = () => {
+  $('btn-export').onclick = async () => {
+    const ok = await allowed('export');
+    if (ok !== true) { toast(ok, 8000); settingsDialog('license'); return; }
     const p = store.project;
     const hasLoop = p.loop.end > p.loop.start;
     const fmtSel = h('select', {},
@@ -802,7 +821,8 @@ async function boot() {
           onclick: async () => {
             if (!(await confirmBox('Delete song?', `"${it.name}" will be permanently deleted from this computer.`, 'Delete', true))) return;
             await deleteProject(it.id);
-            if (isCur) { closeFn(); store.load(newProject()); return; }
+            folderSongDeleted(it.id).catch(() => {});
+            if (isCur) { closeFn(); store.load(freshProject()); return; }
             refresh();
           },
         }, 'Delete'));
@@ -864,13 +884,13 @@ async function boot() {
     engine.stop();
     await store.saveNow();
     const p = await loadProject(id);
-    if (p) store.load(migrateProject(p));
+    if (p) { store.load(migrateProject(p)); snapshot(store.project, 'opened').catch(() => {}); }
   }
 
   async function newSong() {
     engine.stop();
     await store.saveNow();
-    const p = newProject();
+    const p = freshProject();
     store.load(p);
     toast('New song created.');
   }
@@ -948,6 +968,7 @@ async function boot() {
     if (ctrl && e.code === 'KeyC') { e.preventDefault(); copySelection(); return; }
     if (ctrl && e.code === 'KeyV') { e.preventDefault(); paste(); return; }
     if (ctrl) return;
+    if (e.key === '?') { e.preventDefault(); showHelp(); return; }
     if (e.code === 'Space') { e.preventDefault(); if (e.repeat) return; if (document.activeElement?.blur) document.activeElement.blur(); togglePlay(); return; }
     if (e.code === 'Home' || e.code === 'Enter') { e.preventDefault(); engine.setPosition(0); timeline.arrange.scrollLeft = 0; return; }
     if (e.code === 'KeyR') { if (!e.repeat) toggleRecord(); return; }
@@ -1506,7 +1527,7 @@ async function boot() {
     const asNew = async () => {
       engine.stop();
       await store.saveNow();
-      const p = newProject(title);
+      const p = freshProject(title);
       build(p, 0, true);
       store.load(p);
       toast(`Opened "${title}": ${parts.length} track${parts.length === 1 ? '' : 's'} from the MIDI file.`, 6000);
@@ -1531,6 +1552,200 @@ async function boot() {
         },
       ],
     });
+  }
+
+  // ---------- help ----------
+  function showHelp() {
+    openHelp({ version: APP_VERSION, onTour: () => startTour(), onSettings: () => settingsDialog() });
+  }
+
+  // ---------- sync status (top bar) ----------
+  async function updateSyncBadge() {
+    const el = $('sync-status');
+    const st = await folderState();
+    if (st === 'none') { el.hidden = true; return; }
+    el.hidden = false;
+    const h0 = await folderHandle();
+    if (st === 'granted') {
+      el.textContent = '⟳ Synced';
+      el.className = 'sync-status ok';
+      el.title = `Songs are copied to the "${h0?.name}" folder. Click to sync now.`;
+      el.onclick = async () => { el.textContent = '⟳ Syncing…'; await window.dawgHaus.syncNow(); };
+    } else {
+      el.textContent = '⟳ Reconnect sync';
+      el.className = 'sync-status warn';
+      el.title = `Click to let DAWG HAUS use the "${h0?.name}" folder again (Chrome asks after a restart).`;
+      el.onclick = async () => { if (await reconnectFolder()) { toast('Sync folder reconnected.'); await window.dawgHaus.syncNow(); } else updateSyncBadge(); };
+    }
+  }
+
+  // ---------- earlier versions (automatic backups) ----------
+  async function versionsDialog(projectId = store.project.id) {
+    const list = await listVersions(projectId);
+    const name = store.project.id === projectId ? store.project.name : (list[0]?.name || 'this song');
+    const reasons = { auto: 'while working', opened: 'when it was opened', manual: 'saved by hand', 'before-restore': 'before a restore' };
+    const body = h('div', {},
+      h('p', { class: 'muted' }, list.length
+        ? `Copies of "${name}" kept automatically every ${settings.backupEveryMin} minutes while you work (up to ${settings.backupsKept}, plus one a day for older days). Opening one doesn't change your song unless you choose Replace.`
+        : `No earlier versions of "${name}" yet. They're kept automatically every ${settings.backupEveryMin} minutes while you work.`));
+    let closeFn;
+    const rows = h('div', { class: 'proj-list' });
+    for (const v of list) {
+      const when = new Date(v.ts);
+      rows.append(h('div', { class: 'proj-row' },
+        h('div', { class: 'pinfo' }, h('b', {}, when.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
+          h('small', {}, `${v.name} · ${v.tracks} track${v.tracks === 1 ? '' : 's'} · ${reasons[v.reason] || v.reason}`)),
+        h('button', { class: 'btn', title: 'Open this version as a separate song, so you can compare', onclick: async () => {
+          const rec = await loadVersion(v.id);
+          const p = migrateProject(JSON.parse(JSON.stringify(rec.project)));
+          p.id = uid('prj'); p.name = `${rec.name} (${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`;
+          await store.saveNow();
+          store.load(p); store.mutate(() => {});
+          closeFn(); toast(`Opened the earlier version as "${p.name}". Your current song is unchanged.`, 6000);
+        } }, 'Open as a copy'),
+        h('button', { class: 'btn danger', title: 'Go back to this version (your current state is backed up first)', onclick: async () => {
+          if (!(await confirmBox('Go back to this version?', `"${name}" goes back to how it was on ${when.toLocaleString()}. Your current version is backed up first, so you can come back to it here.`, 'Go back'))) return;
+          if (store.project.id === projectId) { await store.saveNow(); await snapshot(store.project, 'before-restore', true); }
+          const rec = await loadVersion(v.id);
+          const p = migrateProject(JSON.parse(JSON.stringify(rec.project)));
+          p.id = projectId;
+          store.load(p); store.mutate(() => {});
+          closeFn(); toast('Song restored.');
+        } }, 'Replace')));
+    }
+    body.append(rows);
+    closeFn = openModal({
+      title: `Earlier versions — ${name}`, body, width: '640px',
+      buttons: [
+        { label: 'Back up now', left: true, onClick: () => { (async () => { await store.saveNow(); await snapshot(store.project, 'manual', true); toast('Backed up.'); versionsDialog(projectId); })(); } },
+        { label: 'Close', kind: 'primary' },
+      ],
+    });
+  }
+
+  // ---------- settings ----------
+  async function settingsDialog(focus) {
+    const s = { ...settings };
+    const num = (key, min, max, step = 1, width = '80px') => h('input', { type: 'number', min, max, step, value: s[key], style: { width }, oninput: (e) => { const v = +e.target.value; if (Number.isFinite(v)) s[key] = Math.max(min, Math.min(max, v)); } });
+    const chk = (key) => h('input', { type: 'checkbox', checked: !!s[key], onchange: (e) => { s[key] = e.target.checked; } });
+    const sel = (key, opts) => h('select', { onchange: (e) => { s[key] = e.target.value; } }, opts.map(([v, l]) => h('option', { value: v, selected: String(s[key]) === String(v) }, l)));
+    const row = (label, ...ctl) => h('label', { class: 'row' }, h('span', {}, label), ...ctl);
+    const sec = (title, ...kids) => h('div', { class: 'set-sec' }, h('h3', {}, title), ...kids);
+
+    // storage
+    const usage = h('span', { class: 'muted' }, '…');
+    navigator.storage?.estimate?.().then((est) => { usage.textContent = `${(est.usage / 1048576).toFixed(0)} MB used of about ${(est.quota / 1073741824).toFixed(0)} GB available`; }).catch(() => { usage.textContent = ''; });
+    const persisted = h('span', { class: 'muted' }, '');
+    navigator.storage?.persisted?.().then((ok) => { persisted.textContent = ok ? '✓ Protected: the browser won’t clear your songs to free up space.' : 'Not protected yet: installing the app (Install app) lets Chrome keep your songs safe from automatic clean-up.'; });
+    const nVersions = h('span', { class: 'muted' }, '');
+    countAllVersions().then((n) => { nVersions.textContent = `${n} backup${n === 1 ? '' : 's'} kept on this computer.`; });
+
+    // sync folder
+    const syncBox = h('div', {});
+    const drawSync = async () => {
+      const st = await folderState();
+      const fh = await folderHandle();
+      syncBox.replaceChildren();
+      if (!folderSupported()) { syncBox.append(h('p', { class: 'muted' }, 'This browser can’t use folders. Use Chrome or Edge on Windows, or Chrome on a Chromebook.')); return; }
+      if (st === 'none') {
+        syncBox.append(
+          h('p', { class: 'muted' }, 'Pick a folder that your cloud drive keeps in step — on Windows, a folder inside Google Drive, OneDrive or Dropbox; on a Chromebook, a folder under Google Drive in the picker. Do the same on each computer, choosing the same folder, and your songs follow you.'),
+          h('button', { class: 'btn primary', onclick: async () => {
+            try { await pickFolder(); toast('Sync folder set — copying your songs there…'); await window.dawgHaus.syncNow(); } catch (e) { if (e.name !== 'AbortError') toast(`Couldn't use that folder: ${e.message}`); }
+            drawSync(); updateSyncBadge();
+          } }, 'Choose a sync & backup folder…'));
+        return;
+      }
+      syncBox.append(
+        h('p', {}, h('b', {}, `📁 ${fh.name}`), st === 'granted' ? h('span', { class: 'muted' }, ` — connected. This computer is called “${deviceName()}”.`) : h('span', { class: 'warn-text' }, ' — needs reconnecting (Chrome asks again after a restart).')),
+        h('div', { class: 'pgroup wrap' },
+          st === 'granted'
+            ? h('button', { class: 'btn', onclick: async (e) => { e.target.textContent = 'Syncing…'; await window.dawgHaus.syncNow(); e.target.textContent = 'Sync now'; toast('Sync finished.'); } }, 'Sync now')
+            : h('button', { class: 'btn primary', onclick: async () => { if (await reconnectFolder()) { await window.dawgHaus.syncNow(); } drawSync(); updateSyncBadge(); } }, 'Reconnect'),
+          h('button', { class: 'btn', onclick: async () => { try { await pickFolder(); await window.dawgHaus.syncNow(); } catch { /* cancelled */ } drawSync(); updateSyncBadge(); } }, 'Change folder…'),
+          h('button', { class: 'btn danger', onclick: async () => { await forgetFolder(); drawSync(); updateSyncBadge(); toast('Stopped syncing. The files in the folder are left as they are.'); } }, 'Stop syncing')));
+    };
+    drawSync();
+
+    // license
+    const licBox = h('div', {});
+    const drawLic = async () => {
+      const lic = await currentLicense();
+      licBox.replaceChildren();
+      if (lic) {
+        licBox.append(h('p', {}, `✓ Registered to ${lic.name}${lic.email ? ` (${lic.email})` : ''} · ${lic.edition} edition · since ${lic.issued}${lic.expires ? ` · until ${lic.expires}` : ''}`),
+          h('button', { class: 'btn', onclick: async () => { if (await confirmBox('Remove license key?', 'This computer will go back to being unregistered. Keep a copy of your key so you can enter it again.', 'Remove')) { removeKey(); drawLic(); } } }, 'Remove key from this computer'));
+        return;
+      }
+      const inp = h('textarea', { rows: 3, placeholder: 'Paste your key here (it starts with DH1-)', style: { width: '100%', fontFamily: 'monospace', fontSize: '12px' }, onkeydown: (e) => e.stopPropagation() });
+      const msg = h('div', { class: 'muted' }, LICENSE_MODE === 'required' ? (trialDaysLeft() > 0 ? `Free trial: ${trialDaysLeft()} of ${TRIAL_DAYS} days left.` : 'Your free trial has ended — exporting needs a key.') : 'Not registered.');
+      licBox.append(msg, inp, h('button', { class: 'btn primary', onclick: async () => {
+        const r = await registerKey(inp.value);
+        if (r.ok) { toast(`Thanks, ${r.name}! DAWG HAUS is registered.`); drawLic(); } else { msg.textContent = r.why; msg.className = 'warn-text'; }
+      } }, 'Register'));
+    };
+    drawLic();
+
+    const body = h('div', { class: 'settings' },
+      sec('New songs',
+        row('Tempo', num('bpm', 20, 300, 1), h('span', {}, 'BPM')),
+        row('Time signature', num('num', 1, 32, 1, '60px'), h('span', {}, '/'), sel('den', [1, 2, 4, 8, 16, 32].map((d) => [d, String(d)]))),
+        row('Click', chk('metronome'), h('span', {}, 'on'), sel('clickSound', CLICK_SOUNDS)),
+        row('Count-in', sel('countIn', [[0, 'Off'], [1, '1 bar'], [2, '2 bars']]))),
+      sec('Playing and editing',
+        row('Computer keyboard starts at', sel('octave', [2, 3, 4, 5].map((o) => [o, `C${o}`]))),
+        row('Computer keyboard velocity', num('kbVelocity', 10, 127)),
+        row('Pitch-bend range', sel('bendRange', [[1, '±1 semitone'], [2, '±2 semitones'], [3, '±3'], [5, '±5'], [7, '±7'], [12, '±12 (an octave)']])),
+        row('Snap clips to', sel('snap', SNAP_OPTIONS.map((o) => [o.value, o.label]))),
+        row('Zoom', sel('zoom', [[24, 'Far out'], [36, 'Out'], [48, 'Normal'], [72, 'In'], [96, 'Close in']]))),
+      sec('Backups',
+        row('Automatic backups', chk('autoBackup'), h('span', {}, 'keep earlier versions of each song')),
+        row('Every', num('backupEveryMin', 2, 120), h('span', {}, 'minutes while you work')),
+        row('Keep', num('backupsKept', 5, 200), h('span', {}, 'recent versions per song (plus one a day for 2 weeks)')),
+        h('div', { class: 'pgroup wrap' },
+          h('button', { class: 'btn', onclick: () => { setTimeout(() => versionsDialog(), 50); } }, `Earlier versions of “${store.project.name}”…`),
+          h('button', { class: 'btn', onclick: () => exportAllSongs() }, 'Download all songs (.zip)')),
+        h('p', {}, nVersions, ' ', usage), h('p', {}, persisted)),
+      sec('Sync & backup folder', syncBox),
+      sec('License', licBox),
+      sec('Help',
+        h('div', { class: 'pgroup wrap' },
+          h('button', { class: 'btn', onclick: () => { setTimeout(() => startTour(), 80); } }, 'Take the tour again'),
+          h('button', { class: 'btn', onclick: () => { setTimeout(showHelp, 80); } }, 'Help and shortcuts'),
+          h('button', { class: 'btn', onclick: () => { Object.assign(s, { ...DEFAULTS, tourDone: true }); toast('Settings reset — click Save to keep them.'); } }, 'Reset settings to defaults'))));
+    openModal({
+      title: '⚙ Settings', body, width: '720px',
+      buttons: [{ label: 'Cancel' }, {
+        label: 'Save', kind: 'primary',
+        onClick: () => {
+          for (const k of ['octave', 'kbVelocity', 'bendRange', 'num', 'den', 'countIn', 'zoom']) s[k] = +s[k];
+          if (/^\d+$/.test(String(s.snap))) s.snap = +s.snap;
+          saveSettings(s);
+          Object.assign(store.ui, { octave: s.octave, kbVelocity: s.kbVelocity, bendRange: s.bendRange, snap: s.snap });
+          store.emit('ui');
+          toast('Settings saved. Tempo, time signature and click settings apply to new songs.');
+        },
+      }],
+    });
+    if (focus === 'license') setTimeout(() => licBox.scrollIntoView({ block: 'center' }), 50);
+  }
+
+  async function exportAllSongs() {
+    const items = await listProjects();
+    if (!items.length) { toast('No songs saved yet.'); return; }
+    toast(`Packing ${items.length} song${items.length === 1 ? '' : 's'}…`);
+    const enc = new TextEncoder();
+    const used = new Set();
+    const files = [];
+    for (const it of items) {
+      const p = await loadProject(it.id);
+      if (!p) continue;
+      let nm = fileNameFor(p);
+      while (used.has(nm)) nm = nm.replace(/\.dawghaus$/, ' +.dawghaus');
+      used.add(nm);
+      files.push({ name: nm, data: enc.encode(await projectFileText(p)) });
+    }
+    download(makeZip(files), `DAWG HAUS songs ${new Date().toISOString().slice(0, 10)}.zip`);
   }
 
   /** Sidechain "pumping": this track dips every time another track plays a note (kick only for drums). */
@@ -1819,8 +2034,33 @@ async function boot() {
   store.saveNow();
   requestAnimationFrame(frame);
   setupPWA();
-  // open on the Songs list instead of a song
+  $('btn-settings').onclick = () => settingsDialog();
+  $('btn-help').onclick = () => showHelp();
+  // first time: the tour, then the Songs list. After that: straight to the Songs list.
+  if (!settings.tourDone) {
+    await startTour();
+    saveSettings({ tourDone: true });
+  }
   $('btn-projects').onclick();
+  // keep songs safe: ask the browser not to clear our storage when space runs low
+  navigator.storage?.persist?.().catch(() => {});
+  // bring in songs from the sync folder, and again whenever the app comes back to the front
+  let lastSync = 0;
+  const quietSync = async () => {
+    if (Date.now() - lastSync < 60000) return;
+    lastSync = Date.now();
+    if ((await folderState()) !== 'granted') { updateSyncBadge(); return; }
+    try {
+      const r = await syncFolder({ currentId: store.unsavedBlank ? null : store.project.id });
+      if (r.reloadCurrent && !engine.playing) { const p = await loadProject(store.project.id); if (p) store.load(migrateProject(p)); toast('This song was updated from your other computer.'); }
+      if (r.received || r.conflicts || r.deleted) toast(`Synced: ${[r.received && `${r.received} song${r.received === 1 ? '' : 's'} from your other computer`, r.conflicts && `${r.conflicts} changed on both (kept both copies)`, r.deleted && `${r.deleted} deleted`].filter(Boolean).join(', ')}.`, 6000);
+    } catch (e) { console.warn(e); }
+    updateSyncBadge();
+  };
+  window.dawgHaus.syncNow = async () => { lastSync = 0; await quietSync(); };
+  setTimeout(quietSync, 1500);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') quietSync(); else if (!store.unsavedBlank) store.saveNow().then(() => writeSongToFolder(store.project)); });
+  if (await shouldNag()) toast(LICENSE_MODE === 'required' ? `DAWG HAUS free trial: ${trialDaysLeft()} day${trialDaysLeft() === 1 ? '' : 's'} left. Enter a license key in Settings (⚙).` : 'Enjoying DAWG HAUS? Register it in Settings (⚙) with your license key.', 8000);
 }
 
 function setupPWA() {
@@ -1866,7 +2106,7 @@ boot().catch((e) => {
 export { PPQ };
 
 // ---------- about & credits ----------
-const APP_VERSION = '1.5.1'; // keep in step with VERSION in sw.js
+const APP_VERSION = '1.6.0'; // keep in step with VERSION in sw.js
 async function aboutDialog() {
   let credits = '';
   try { credits = await (await fetch('samples/CREDITS.txt')).text(); } catch { credits = 'Credits file unavailable offline.'; }

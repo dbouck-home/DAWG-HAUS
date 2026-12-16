@@ -512,3 +512,36 @@ button { cursor: pointer; }
 .strip.bus { background: rgba(91, 107, 124, 0.16); }
 .strip .lufs { font-size: 11px; font-variant-numeric: tabular-nums; margin-top: 3px; padding: 2px 4px; border-radius: 4px; background: rgba(0,0,0,0.3); text-align: center; }
 .strip .lufs.hot { color: #ff8a65; }
+
+/* ---- settings, help, tour, sync (v1.6) ---- */
+.settings .set-sec { border-top: 1px solid #243040; padding: 10px 0 6px; }
+.settings .set-sec:first-child { border-top: 0; padding-top: 0; }
+.settings h3, .help h3 { margin: 4px 0 8px; font-size: 14px; color: #7bafd4; }
+.settings .row > span:first-child { min-width: 210px; }
+.warn-text { color: #ffb36b; }
+.help .help-sec { margin-bottom: 14px; }
+.help ul { margin: 0; padding-left: 18px; }
+.help li { margin: 4px 0; line-height: 1.45; }
+.help h4 { margin: 10px 0 4px; font-size: 12px; color: #9ab; text-transform: uppercase; letter-spacing: .04em; }
+.help table.keys { border-collapse: collapse; width: 100%; font-size: 13px; }
+.help table.keys td { padding: 3px 6px; border-bottom: 1px solid #1d2631; vertical-align: top; }
+.help table.keys td:first-child { white-space: nowrap; width: 1%; }
+.help kbd, #statusbar kbd { background: #222b36; border: 1px solid #36424f; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; font-family: inherit; }
+.sync-status { margin-left: 8px; font-size: 12px; padding: 3px 8px; border-radius: 10px; border: 1px solid #2c3a48; background: transparent; color: #9ab; cursor: pointer; }
+.sync-status.ok { color: #8fd19e; border-color: #2f5a3a; }
+.sync-status.warn { color: #ffb36b; border-color: #6b4a2a; }
+.tour-shade { position: fixed; inset: 0; background: rgba(5, 9, 14, 0.62); z-index: 9998; }
+.tour-ring { position: fixed; z-index: 9998; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(5, 9, 14, 0.62), 0 0 0 3px #7bafd4; pointer-events: none; transition: all .25s ease; }
+.tour-card { position: fixed; z-index: 9999; width: 340px; box-sizing: border-box; background: #16202b; border: 1px solid #36506a; border-radius: 12px; padding: 14px 16px 12px; color: #e6eef5; box-shadow: 0 10px 40px rgba(0,0,0,.5); transition: top .25s ease, left .25s ease; }
+.tour-card h3 { margin: 2px 0 6px; font-size: 16px; color: #7bafd4; }
+.tour-card p { margin: 0 0 12px; font-size: 14px; line-height: 1.45; }
+.tour-step { font-size: 11px; color: #8a99a8; }
+.tour-btns { display: flex; gap: 8px; align-items: center; }
+.settings .row { display: flex; align-items: center; gap: 8px; }
+.settings .row > * { flex: 0 0 auto; }
+.settings .row > span:last-child:not(:first-child) { flex: 1 1 auto; color: #9ab; }
+.settings .row select { width: 200px; }
+.settings .row input[type=number] { width: 80px; }
+.settings .row input[type=checkbox] { width: auto; }
+.settings .row input[type=number] { flex: 0 0 80px !important; width: 80px !important; }
+.settings .row select { flex: 0 0 200px !important; }

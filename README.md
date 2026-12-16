@@ -105,6 +105,21 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.6.0 — settings, help, backups and sync
+- **⚙ Settings:**
+  - Defaults for new songs: tempo, time signature, click and count-in.
+  - Playing options: keyboard octave and velocity, pitch-bend range, snap and zoom.
+  - Backups, sync folder and license key.
+- **? Help:** a searchable guide plus every keyboard shortcut. Press **?** any time.
+- **First-run tour:** a one-minute walk through the screen. You can take it again from Help or Settings.
+- **Automatic backups:** earlier versions of each song are kept while you work (every 10 minutes by default, plus one a day for two weeks). To go back, open **Settings → Earlier versions of "song"…** and choose **Open as a copy** or **Replace**. There is also **Download all songs (.zip)**.
+- **Sync & backup folder:**
+  - Pick a folder inside Google Drive, OneDrive or Dropbox (on a Chromebook, a folder under Google Drive), and do the same on each computer.
+  - Every song is copied there, and songs saved by your other computers show up in your Songs list.
+  - If a song changed on both computers, both versions are kept. Deleted songs go to a "Deleted songs" subfolder.
+  - The top bar shows ⟳ Synced, or ⟳ Reconnect after Chrome restarts.
+- **License keys:** keys are checked in the app with a digital signature, so no server is needed. Nothing is locked yet (`LICENSE_MODE = 'off'` in `js/license.js`). Change it to `'nag'` or `'required'` (a 14-day trial, then exporting needs a key) when you're ready to sell.
+
 ## New in 1.5.1
 - **Lo-Fi / Vinyl effect** (Effects → + Add effect). It makes any track, bus or the master sound like a worn record:
   - **Age:** narrower, duller and more saturated sound
