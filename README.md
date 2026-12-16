@@ -105,6 +105,9 @@ Installed copies pick up the update the next time they're opened.
 - Pitch bends live on the notes: bending while you record MIDI bends that note, and the piano roll draws it slanting up or down. Right-click a note for Bend up a whole/half step, Bend down, Scoop up into the note, Fall off, Bend up and back, Custom bend…, or Remove bend
 - Lo-Fi Effects keyboard: vinyl crackle, tape hiss, light rain, rain on a window (these four keep going while held), record scratch, vinyl brake, tape stop, rewind, cassette click, needle drop, distant thunder, radio static
 
+## New in 1.6.1
+- Lo-Fi / Vinyl: removed the hiss and swishy scratch noise (it sounded like breathing). Crackle is now just dust ticks, and scratches are quick runs of clicks.
+
 ## New in 1.6.0 — settings, help, backups and sync
 - **⚙ Settings:**
   - Defaults for new songs: tempo, time signature, click and count-in.

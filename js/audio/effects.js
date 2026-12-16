@@ -93,9 +93,7 @@ function vinylNoise(ctx, kind) {
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
     if (kind === 'crackle') {
-      // fine dust ticks plus a faint warm hiss
-      let hs = 0;
-      for (let i = 0; i < len; i++) { hs = 0.85 * hs + 0.15 * (rnd() * 2 - 1); d[i] = hs * 0.025; }
+      // fine dust ticks only (no hiss bed — it pumped with the music and sounded like breathing)
       for (let k = 0; k < 900; k++) {
         const at = Math.floor(rnd() * (len - 200));
         const a = (0.08 + rnd() * 0.35) * (rnd() < 0.5 ? -1 : 1);
@@ -112,18 +110,15 @@ function vinylNoise(ctx, kind) {
           d[at + j] += a * (Math.exp(-t / 0.0006) * (j % 2 ? -0.7 : 1) + 0.35 * Math.sin(2 * Math.PI * 70 * t) * Math.exp(-t / 0.01));
         }
       }
-      // … and scratches: a quick run of clicks swept by a scratch across the groove (once per record turn)
-      for (let k = 0; k < 5; k++) {
-        const at = Math.floor(rnd() * (len - sr * 0.4));
-        const dur = 0.12 + rnd() * 0.18;
-        let lp = 0;
-        for (let j = 0; j < sr * dur; j++) {
-          const t = j / sr;
-          const env = Math.sin(Math.PI * t / dur) ** 2;
-          lp += 0.35 * ((rnd() * 2 - 1) - lp);
-          let v = lp * 0.35 * env;
-          if (rnd() < 0.004) v += (rnd() < 0.5 ? -1 : 1) * 0.5 * env;
-          d[at + j] += v;
+      // … and scratches: a quick run of sharp clicks as the stylus crosses a scratch (no noise swish)
+      for (let k = 0; k < 6; k++) {
+        const at = Math.floor(rnd() * (len - sr * 0.3));
+        const clicks = 3 + Math.floor(rnd() * 4);
+        const gap = sr * (0.012 + rnd() * 0.02);
+        for (let c = 0; c < clicks; c++) {
+          const st = Math.floor(at + c * gap * (0.7 + rnd() * 0.6));
+          const a = (0.35 + rnd() * 0.35) * (rnd() < 0.5 ? -1 : 1);
+          for (let j = 0; j < 40; j++) d[st + j] += a * Math.exp(-j / 4) * (j % 2 ? -0.6 : 1);
         }
       }
     }
@@ -554,7 +549,7 @@ export const FX_TYPES = {
       // record noise, only while sound is coming in (fades out ~1 s after the music stops)
       const env = ctx.createWaveShaper();
       env.curve = (() => { const c = new Float32Array(1025); for (let i = 0; i < c.length; i++) { const x = Math.abs((i / 1024) * 2 - 1); c[i] = Math.min(1, x * 60); } return c; })();
-      const envLp = ctx.createBiquadFilter(); envLp.type = 'lowpass'; envLp.frequency.value = 1.5;
+      const envLp = ctx.createBiquadFilter(); envLp.type = 'lowpass'; envLp.frequency.value = 0.35; envLp.Q.value = 0.5;
       const envSum = ctx.createGain(); envSum.channelCount = 1; envSum.channelCountMode = 'explicit';
       input.connect(envSum).connect(env).connect(envLp);
       const gate = ctx.createGain(); gate.gain.value = 0;
